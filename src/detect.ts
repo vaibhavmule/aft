@@ -3,7 +3,7 @@
  *
  * Goal: feel like Vercel/Amplify auto-detect for common frontends.
  * Anything that produces a static folder can deploy today.
- * Next.js SSR is detected but deferred (OpenNext) — see PRODUCT.md.
+ * Next.js SSR deploys via OpenNext → Lambda + CloudFront — see PRODUCT.md.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -118,11 +118,11 @@ export function detectProject(cwd = process.cwd()): DetectedProject {
     return {
       framework: "next-ssr",
       label: "Next.js (SSR)",
-      outDir: "out",
+      outDir: ".open-next",
       buildScript: hasScript(pkg, "build") ? "build" : null,
       staticDeployable: false,
       note:
-        "Full Next.js SSR needs OpenNext/Lambda (coming). For now use output: 'export' in next.config.",
+        "Deploys via OpenNext → S3 + Lambda + CloudFront. aft runs the OpenNext build for you.",
     };
   }
 

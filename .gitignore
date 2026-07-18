@@ -1,6 +1,7 @@
 node_modules/
 dist/
 .aft/
+.open-next/
 *.tsbuildinfo
 .DS_Store
 .env

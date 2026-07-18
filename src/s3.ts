@@ -138,18 +138,41 @@ function cacheControlFor(file: string) {
   return "public, max-age=86400";
 }
 
+/**
+ * OpenNext asset cache headers:
+ * - `/_next/*` hashed → immutable
+ * - public/ copies → CDN-long, browser revalidate
+ */
+function openNextAssetCacheControl(key: string) {
+  if (key.startsWith("_next/")) {
+    return "public,max-age=31536000,immutable";
+  }
+  return "public,max-age=0,s-maxage=31536000,must-revalidate";
+}
+
 /** Upload a local directory to the bucket (MVP: put only, no remote deletes). */
 export async function syncDirectory(
   s3: S3Client,
   bucket: string,
   localDir: string,
   onProgress?: (msg: string) => void,
+  opts?: {
+    keyPrefix?: string;
+    /** Use OpenNext asset Cache-Control rules */
+    openNextAssets?: boolean;
+    /** Skip Cache-Control (e.g. ISR cache seed — not public CDN content) */
+    noCacheControl?: boolean;
+  },
 ) {
   const files = walkFiles(localDir);
   let uploaded = 0;
+  const prefix = opts?.keyPrefix
+    ? opts.keyPrefix.replace(/^\//, "").replace(/\/?$/, "/")
+    : "";
 
   for (const file of files) {
-    const key = relative(localDir, file).split("\\").join("/");
+    const rel = relative(localDir, file).split("\\").join("/");
+    const key = `${prefix}${rel}`;
     onProgress?.(`upload ${key}`);
     await s3.send(
       new PutObjectCommand({
@@ -157,7 +180,13 @@ export async function syncDirectory(
         Key: key,
         Body: createReadStream(file),
         ContentType: contentTypeFor(file),
-        CacheControl: cacheControlFor(key),
+        ...(opts?.noCacheControl
+          ? {}
+          : {
+              CacheControl: opts?.openNextAssets
+                ? openNextAssetCacheControl(rel)
+                : cacheControlFor(key),
+            }),
       }),
     );
     uploaded++;

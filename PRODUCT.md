@@ -11,7 +11,7 @@ Ship as an **open-source CLI** first (Apache-2.0). Trust matters when touching s
 1. Static HTML
 2. React / Vite / Vue SPAs (including Rsbuild → `build/`)
 3. Next.js static export
-4. Next.js SSR (OpenNext) — next major unlock
+4. Next.js SSR (OpenNext) — Lambda + CloudFront in the user’s AWS account
 5. Other apps (APIs, workers) — only after frontend DX is loved
 
 ## Open source boundaries

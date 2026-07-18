@@ -24,6 +24,15 @@ export type AftState = {
   distributionId?: string;
   domainName?: string;
   lastDeployAt?: string;
+  /** static SPA/HTML vs Next.js SSR (OpenNext) */
+  mode?: "static" | "ssr";
+  serverFunctionName?: string;
+  imageFunctionName?: string;
+  revalidationFunctionName?: string;
+  revalidationQueueUrl?: string;
+  cacheTableName?: string;
+  serverFunctionUrl?: string;
+  imageFunctionUrl?: string;
 };
 
 const CONFIG_FILE = "aft.json";

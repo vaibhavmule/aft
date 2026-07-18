@@ -9,14 +9,24 @@ import { fromIni } from "@aws-sdk/credential-providers";
 import { S3Client } from "@aws-sdk/client-s3";
 import { CloudFrontClient } from "@aws-sdk/client-cloudfront";
 import { STSClient, GetCallerIdentityCommand } from "@aws-sdk/client-sts";
+import { LambdaClient } from "@aws-sdk/client-lambda";
+import { IAMClient } from "@aws-sdk/client-iam";
+import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
+import { SQSClient } from "@aws-sdk/client-sqs";
 
 export type AwsClients = {
   s3: S3Client;
   cloudfront: CloudFrontClient;
   sts: STSClient;
+  lambda: LambdaClient;
+  iam: IAMClient;
+  dynamodb: DynamoDBClient;
+  sqs: SQSClient;
   region: string;
   accountId: string;
   profile?: string;
+  /** Raw credential provider used when an explicit --profile was set */
+  credentials?: ReturnType<typeof fromIni>;
 };
 
 /**
@@ -58,8 +68,14 @@ export async function createAwsClients(opts: {
       region: "us-east-1",
     }),
     sts,
+    lambda: new LambdaClient(clientOpts),
+    // IAM is global (us-east-1 endpoint).
+    iam: new IAMClient({ ...clientOpts, region: "us-east-1" }),
+    dynamodb: new DynamoDBClient(clientOpts),
+    sqs: new SQSClient(clientOpts),
     region,
     accountId: identity.Account,
     profile,
+    credentials,
   };
 }

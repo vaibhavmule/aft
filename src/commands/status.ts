@@ -23,9 +23,13 @@ export async function statusCommand(opts: { profile?: string }) {
 
   if (state) {
     console.log("State (.aft/state.json)");
+    console.log(`  mode           ${state.mode ?? "static"}`);
     console.log(`  bucket         ${state.bucket}`);
     console.log(`  distribution   ${state.distributionId ?? "—"}`);
     console.log(`  domain         ${state.domainName ?? "—"}`);
+    if (state.serverFunctionName) {
+      console.log(`  server lambda  ${state.serverFunctionName}`);
+    }
     console.log(`  last deploy    ${state.lastDeployAt ?? "—"}`);
     if (state.domainName) {
       console.log(`  url            https://${state.domainName}`);

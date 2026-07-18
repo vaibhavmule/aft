@@ -24,7 +24,7 @@ export async function initCommand(opts: {
     name,
     dir,
     region: opts.region,
-    spa: true,
+    spa: detected.framework !== "next-ssr",
     build: Boolean(detected.buildScript),
     framework: detected.framework,
   };
@@ -41,7 +41,14 @@ export async function initCommand(opts: {
   if (detected.note) {
     console.log(pc.dim(`  note      ${detected.note}`));
   }
-  if (!detected.staticDeployable) {
+  if (detected.framework === "next-ssr") {
+    console.log();
+    console.log(
+      pc.dim(
+        "Next.js SSR: aft deploy will run OpenNext and provision Lambda + CloudFront.",
+      ),
+    );
+  } else if (!detected.staticDeployable) {
     console.log();
     console.log(pc.yellow("This project needs more than static hosting today."));
     console.log(pc.dim(detected.note ?? ""));

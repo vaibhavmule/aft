@@ -11,6 +11,7 @@ import {
   saveState,
 } from "../config.js";
 import { detectProject } from "../detect.js";
+import { deploySsr } from "../deploy-ssr.js";
 import {
   bucketName,
   ensureBucket,
@@ -24,6 +25,7 @@ import {
 
 /**
  * Main path: detect → (optional) build → S3 + CloudFront in the caller's AWS account.
+ * Next.js SSR uses OpenNext → Lambda (see deploy-ssr.ts).
  * Credentials come from the AWS CLI config — see src/aws.ts.
  */
 export async function deployCommand(opts: {
@@ -44,19 +46,63 @@ export async function deployCommand(opts: {
     console.log(pc.dim(`  ${detected.note}`));
   }
 
-  if (!detected.staticDeployable && !opts.dir && !config?.dir) {
+  const isSsr =
+    detected.framework === "next-ssr" || config?.framework === "next-ssr";
+
+  if (!detected.staticDeployable && !isSsr && !opts.dir && !config?.dir) {
     console.error();
-    console.error(pc.red("Cannot deploy this app as static files yet."));
+    console.error(pc.red("Cannot deploy this app yet."));
     console.error(pc.dim(detected.note ?? ""));
     console.error(
       pc.dim(
-        "Supported today: static HTML, React/Vite/Vue SPA, Next.js static export, CRA/Rsbuild.",
+        "Supported today: static HTML, React/Vite/Vue SPA, Next.js static export, Next.js SSR (OpenNext), CRA/Rsbuild.",
       ),
     );
-    console.error(
-      pc.dim("Next.js SSR / APIs / servers → coming (OpenNext / containers)."),
-    );
     process.exit(1);
+  }
+
+  const project = config?.name ?? cwd.split("/").pop() ?? "app";
+  const spinner = ora("Resolving AWS credentials (same as AWS CLI)…").start();
+
+  let aws;
+  try {
+    aws = await createAwsClients({
+      region: opts.region ?? config?.region,
+      profile: opts.profile,
+    });
+  } catch (err) {
+    spinner.fail("AWS credentials not available");
+    console.error(pc.red(err instanceof Error ? err.message : String(err)));
+    console.error();
+    console.error("aft uses your existing AWS config — same as the AWS CLI:");
+    console.error(`  ${pc.cyan("aws configure")}`);
+    console.error(`  ${pc.cyan("aws sso login --profile my-profile")}`);
+    console.error(`  ${pc.cyan("aft deploy --profile my-profile")}`);
+    process.exit(1);
+  }
+
+  spinner.succeed(
+    `AWS account ${pc.bold(aws.accountId)} · region ${pc.bold(aws.region)}` +
+      (aws.profile ? ` · profile ${pc.bold(aws.profile)}` : ""),
+  );
+
+  if (isSsr) {
+    try {
+      await deploySsr({
+        cwd,
+        project,
+        config,
+        aws,
+        state: loadState(cwd),
+        skipBuild: opts.skipBuild === true,
+        dryRun: opts.dryRun,
+        invalidate: opts.invalidate,
+      });
+    } catch (err) {
+      console.error(pc.red(err instanceof Error ? err.message : String(err)));
+      process.exit(1);
+    }
+    return;
   }
 
   const shouldBuild =
@@ -105,34 +151,9 @@ export async function deployCommand(opts: {
     process.exit(1);
   }
 
-  const project = config?.name ?? cwd.split("/").pop() ?? "app";
-  const spinner = ora("Resolving AWS credentials (same as AWS CLI)…").start();
-
-  let aws;
-  try {
-    aws = await createAwsClients({
-      region: opts.region ?? config?.region,
-      profile: opts.profile,
-    });
-  } catch (err) {
-    spinner.fail("AWS credentials not available");
-    console.error(pc.red(err instanceof Error ? err.message : String(err)));
-    console.error();
-    console.error("aft uses your existing AWS config — same as the AWS CLI:");
-    console.error(`  ${pc.cyan("aws configure")}`);
-    console.error(`  ${pc.cyan("aws sso login --profile my-profile")}`);
-    console.error(`  ${pc.cyan("aft deploy --profile my-profile")}`);
-    process.exit(1);
-  }
-
   const region = aws.region;
   const state = loadState(cwd);
   const bucket = state?.bucket ?? bucketName(project, aws.accountId);
-
-  spinner.succeed(
-    `AWS account ${pc.bold(aws.accountId)} · region ${pc.bold(region)}` +
-      (aws.profile ? ` · profile ${pc.bold(aws.profile)}` : ""),
-  );
 
   console.log(`  project  ${project}`);
   console.log(`  dir      ${dir}/`);
@@ -149,8 +170,12 @@ export async function deployCommand(opts: {
     createdBucket ? `Created bucket ${bucket}` : `Using bucket ${bucket}`,
   );
 
+  // Prefer a static distribution; if prior deploy was SSR, create a new static one.
+  const existingId =
+    state?.mode !== "ssr" ? state?.distributionId : undefined;
+
   const cfSpinner = ora(
-    state?.distributionId
+    existingId
       ? "Using existing CloudFront distribution…"
       : "Creating CloudFront distribution (first deploy can take a few minutes)…",
   ).start();
@@ -160,7 +185,7 @@ export async function deployCommand(opts: {
     region,
     project,
     spa: config?.spa !== false,
-    existingId: state?.distributionId,
+    existingId,
   });
 
   cfSpinner.succeed(
@@ -194,6 +219,7 @@ export async function deployCommand(opts: {
       distributionId: dist.id,
       domainName: dist.domainName,
       lastDeployAt: new Date().toISOString(),
+      mode: "static",
     },
     cwd,
   );

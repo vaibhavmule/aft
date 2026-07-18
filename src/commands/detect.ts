@@ -12,7 +12,13 @@ export async function detectCommand() {
     `  build       ${d.buildScript ? `npm run ${d.buildScript}` : "—"}`,
   );
   console.log(
-    `  deployable  ${d.staticDeployable ? pc.green("yes (static → S3/CloudFront)") : pc.yellow("not yet (needs SSR/server support)")}`,
+    `  deployable  ${
+      d.staticDeployable
+        ? pc.green("yes (static → S3/CloudFront)")
+        : d.framework === "next-ssr"
+          ? pc.green("yes (OpenNext → Lambda + CloudFront)")
+          : pc.yellow("not yet")
+    }`,
   );
   if (d.note) {
     console.log();

@@ -1,0 +1,118 @@
+/**
+ * aft — IAM roles for Next.js SSR Lambdas
+ */
+import {
+  CreateRoleCommand,
+  GetRoleCommand,
+  AttachRolePolicyCommand,
+  PutRolePolicyCommand,
+  IAMClient,
+} from "@aws-sdk/client-iam";
+
+const LAMBDA_TRUST = JSON.stringify({
+  Version: "2012-10-17",
+  Statement: [
+    {
+      Effect: "Allow",
+      Principal: { Service: "lambda.amazonaws.com" },
+      Action: "sts:AssumeRole",
+    },
+  ],
+});
+
+export function createIamClient(region: string, credentials?: object) {
+  return new IAMClient({
+    region,
+    ...(credentials ? { credentials: credentials as never } : {}),
+  });
+}
+
+/** Idempotent Lambda execution role with S3 / DynamoDB / SQS access for OpenNext. */
+export async function ensureLambdaRole(
+  iam: IAMClient,
+  opts: {
+    roleName: string;
+    bucket: string;
+    tableName: string;
+    queueArn: string;
+  },
+): Promise<string> {
+  let roleArn: string | undefined;
+
+  try {
+    const got = await iam.send(new GetRoleCommand({ RoleName: opts.roleName }));
+    roleArn = got.Role?.Arn;
+  } catch {
+    const created = await iam.send(
+      new CreateRoleCommand({
+        RoleName: opts.roleName,
+        AssumeRolePolicyDocument: LAMBDA_TRUST,
+        Description: "aft OpenNext Lambda execution role",
+      }),
+    );
+    roleArn = created.Role?.Arn;
+    // Attach basic logging
+    await iam.send(
+      new AttachRolePolicyCommand({
+        RoleName: opts.roleName,
+        PolicyArn:
+          "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
+      }),
+    );
+    // IAM role propagation can lag briefly after create.
+    await sleep(8_000);
+  }
+
+  if (!roleArn) throw new Error(`Failed to resolve IAM role ${opts.roleName}`);
+
+  const inline = {
+    Version: "2012-10-17",
+    Statement: [
+      {
+        Sid: "OpenNextS3",
+        Effect: "Allow",
+        Action: ["s3:GetObject", "s3:PutObject", "s3:ListBucket", "s3:DeleteObject"],
+        Resource: [
+          `arn:aws:s3:::${opts.bucket}`,
+          `arn:aws:s3:::${opts.bucket}/*`,
+        ],
+      },
+      {
+        Sid: "OpenNextDynamo",
+        Effect: "Allow",
+        Action: [
+          "dynamodb:GetItem",
+          "dynamodb:PutItem",
+          "dynamodb:DeleteItem",
+          "dynamodb:Query",
+          "dynamodb:BatchWriteItem",
+          "dynamodb:UpdateItem",
+        ],
+        Resource: [
+          `arn:aws:dynamodb:*:*:table/${opts.tableName}`,
+          `arn:aws:dynamodb:*:*:table/${opts.tableName}/index/*`,
+        ],
+      },
+      {
+        Sid: "OpenNextSqs",
+        Effect: "Allow",
+        Action: ["sqs:SendMessage", "sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"],
+        Resource: opts.queueArn,
+      },
+    ],
+  };
+
+  await iam.send(
+    new PutRolePolicyCommand({
+      RoleName: opts.roleName,
+      PolicyName: "aft-opennext",
+      PolicyDocument: JSON.stringify(inline),
+    }),
+  );
+
+  return roleArn;
+}
+
+function sleep(ms: number) {
+  return new Promise((r) => setTimeout(r, ms));
+}

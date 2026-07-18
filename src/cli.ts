@@ -35,7 +35,9 @@ program
 
 program
   .command("deploy")
-  .description("Build (if needed) → S3 + CloudFront in your AWS account")
+  .description(
+    "Build (if needed) → S3 + CloudFront (Next.js SSR via OpenNext/Lambda)",
+  )
   .option("-d, --dir <dir>", "Directory to deploy (overrides aft.json)")
   .option("-p, --profile <profile>", "AWS CLI profile (same as AWS_PROFILE)")
   .option("-r, --region <region>", "AWS region")

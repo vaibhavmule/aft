@@ -34,7 +34,7 @@ Hosted extras (dashboard, team features, preview SaaS) can come later. The CLI s
 | React (CRA / Rsbuild) | ✅ | → `build/` (e.g. Polymerize) |
 | Vue / Vite | ✅ | → `dist/` |
 | Next.js static export | ✅ | `output: 'export'` → `out/` |
-| Next.js SSR | 🔜 | OpenNext / Lambda |
+| Next.js SSR | ✅ | OpenNext → Lambda + CloudFront |
 | APIs / servers | 🔜 | Later |
 
 ```bash
@@ -72,10 +72,20 @@ aft deploy
 
 ## What it creates in your AWS account
 
+**Static / SPA**
+
 - Private **S3** bucket (`aft-<project>-<account-id>`)
 - **CloudFront** distribution + Origin Access Control
 - SPA fallback (403/404 → `/index.html`), like Firebase rewrites
 - Local state in `.aft/state.json` (gitignored)
+
+**Next.js SSR (OpenNext)**
+
+- Same S3 bucket for assets + ISR cache prefix
+- **Lambda** functions: server, image optimization, revalidation
+- **Lambda Function URLs** as CloudFront origins
+- **DynamoDB** table + **SQS** FIFO queue for ISR revalidation
+- **CloudFront** routing static assets to S3 and everything else to Lambda
 
 ## Contributing
 
