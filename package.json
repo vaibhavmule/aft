@@ -1,0 +1,53 @@
+{
+  "name": "aft",
+  "version": "0.1.0",
+  "description": "Deploy static sites to your AWS account — Vercel DX, AWS ownership.",
+  "type": "module",
+  "bin": {
+    "aft": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "aft": "node --import tsx src/cli.ts"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "keywords": [
+    "aws",
+    "s3",
+    "cloudfront",
+    "deploy",
+    "static",
+    "spa",
+    "cli"
+  ],
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/vaibhavmule/aft"
+  },
+  "dependencies": {
+    "@aws-sdk/client-cloudfront": "^3.848.0",
+    "@aws-sdk/client-s3": "^3.848.0",
+    "@aws-sdk/client-sts": "^3.848.0",
+    "@aws-sdk/credential-providers": "^3.848.0",
+    "@aws-sdk/lib-storage": "^3.848.0",
+    "commander": "^14.0.0",
+    "mime-types": "^3.0.1",
+    "ora": "^8.2.0",
+    "picocolors": "^1.1.1"
+  },
+  "devDependencies": {
+    "@types/mime-types": "^2.1.4",
+    "@types/node": "^24.0.14",
+    "tsx": "^4.20.3",
+    "typescript": "^5.8.3"
+  }
+}

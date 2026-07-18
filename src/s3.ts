@@ -1,0 +1,190 @@
+/**
+ * aft — S3 helpers
+ *
+ * Private buckets only. Public access stays blocked; CloudFront reads
+ * via Origin Access Control (OAC) + bucket policy — same pattern AWS
+ * recommends instead of legacy OAI or public buckets.
+ */
+import {
+  CreateBucketCommand,
+  HeadBucketCommand,
+  PutBucketPolicyCommand,
+  PutPublicAccessBlockCommand,
+  PutObjectCommand,
+  ListObjectsV2Command,
+  DeleteObjectsCommand,
+} from "@aws-sdk/client-s3";
+import { createReadStream, readdirSync, statSync } from "node:fs";
+import { join, relative, extname } from "node:path";
+import { lookup } from "mime-types";
+import type { S3Client } from "@aws-sdk/client-s3";
+
+/** Stable, globally unique-ish bucket name within S3's 63-char limit. */
+export function bucketName(project: string, accountId: string) {
+  const safe = project
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, "-")
+    .replace(/-+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 40);
+  return `aft-${safe}-${accountId}`.slice(0, 63);
+}
+
+/**
+ * Create the bucket if missing. Always enforces Block Public Access.
+ * @returns true if the bucket was newly created
+ */
+export async function ensureBucket(
+  s3: S3Client,
+  bucket: string,
+  region: string,
+) {
+  try {
+    await s3.send(new HeadBucketCommand({ Bucket: bucket }));
+    return false;
+  } catch {
+    // Does not exist (or no access) — try create below.
+  }
+
+  // us-east-1 is the only region that omits LocationConstraint.
+  await s3.send(
+    new CreateBucketCommand({
+      Bucket: bucket,
+      ...(region === "us-east-1"
+        ? {}
+        : {
+            CreateBucketConfiguration: {
+              LocationConstraint: region as never,
+            },
+          }),
+    }),
+  );
+
+  await s3.send(
+    new PutPublicAccessBlockCommand({
+      Bucket: bucket,
+      PublicAccessBlockConfiguration: {
+        BlockPublicAcls: true,
+        IgnorePublicAcls: true,
+        BlockPublicPolicy: true,
+        RestrictPublicBuckets: true,
+      },
+    }),
+  );
+
+  return true;
+}
+
+/**
+ * Allow only this CloudFront distribution to GetObject (OAC condition).
+ * Safe with Block Public Access enabled.
+ */
+export async function putBucketPolicyForOac(
+  s3: S3Client,
+  bucket: string,
+  distributionArn: string,
+) {
+  const policy = {
+    Version: "2012-10-17",
+    Statement: [
+      {
+        Sid: "AllowCloudFrontServicePrincipal",
+        Effect: "Allow",
+        Principal: { Service: "cloudfront.amazonaws.com" },
+        Action: "s3:GetObject",
+        Resource: `arn:aws:s3:::${bucket}/*`,
+        Condition: {
+          StringEquals: {
+            "AWS:SourceArn": distributionArn,
+          },
+        },
+      },
+    ],
+  };
+
+  await s3.send(
+    new PutBucketPolicyCommand({
+      Bucket: bucket,
+      Policy: JSON.stringify(policy),
+    }),
+  );
+}
+
+function walkFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir)) {
+    if (entry === ".DS_Store" || entry === ".git") continue;
+    const full = join(dir, entry);
+    const st = statSync(full);
+    if (st.isDirectory()) out.push(...walkFiles(full));
+    else out.push(full);
+  }
+  return out;
+}
+
+function contentTypeFor(file: string) {
+  return lookup(extname(file)) || "application/octet-stream";
+}
+
+/** HTML always revalidated; content-hashed assets cached long-term. */
+function cacheControlFor(file: string) {
+  const base = file.split("/").pop() ?? file;
+  if (base === "index.html" || base.endsWith(".html")) {
+    return "public, max-age=0, must-revalidate";
+  }
+  if (/\.[a-f0-9]{8,}\./i.test(base)) {
+    return "public, max-age=31536000, immutable";
+  }
+  return "public, max-age=86400";
+}
+
+/** Upload a local directory to the bucket (MVP: put only, no remote deletes). */
+export async function syncDirectory(
+  s3: S3Client,
+  bucket: string,
+  localDir: string,
+  onProgress?: (msg: string) => void,
+) {
+  const files = walkFiles(localDir);
+  let uploaded = 0;
+
+  for (const file of files) {
+    const key = relative(localDir, file).split("\\").join("/");
+    onProgress?.(`upload ${key}`);
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: bucket,
+        Key: key,
+        Body: createReadStream(file),
+        ContentType: contentTypeFor(file),
+        CacheControl: cacheControlFor(key),
+      }),
+    );
+    uploaded++;
+  }
+
+  return { uploaded, files: files.length };
+}
+
+/** Delete all objects (used later for teardown / preview cleanup). */
+export async function emptyBucketPrefix(s3: S3Client, bucket: string) {
+  let token: string | undefined;
+  do {
+    const listed = await s3.send(
+      new ListObjectsV2Command({
+        Bucket: bucket,
+        ContinuationToken: token,
+      }),
+    );
+    const keys = (listed.Contents ?? []).map((o) => ({ Key: o.Key! }));
+    if (keys.length) {
+      await s3.send(
+        new DeleteObjectsCommand({
+          Bucket: bucket,
+          Delete: { Objects: keys },
+        }),
+      );
+    }
+    token = listed.IsTruncated ? listed.NextContinuationToken : undefined;
+  } while (token);
+}

@@ -1,0 +1,6 @@
+{
+  "name": "aft-hello",
+  "dir": ".",
+  "region": "us-east-1",
+  "spa": true
+}
