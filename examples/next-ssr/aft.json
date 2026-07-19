@@ -1,0 +1,6 @@
+{
+  "name": "aft-next-ssr",
+  "dir": ".",
+  "region": "us-east-1",
+  "framework": "next-ssr"
+}

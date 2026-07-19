@@ -6,3 +6,9 @@ dist/
 .DS_Store
 .env
 .env.*
+
+# examples build artifacts
+examples/**/node_modules/
+examples/**/.next/
+examples/**/.open-next/
+examples/**/.aft/

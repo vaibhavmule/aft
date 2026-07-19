@@ -1,12 +1,16 @@
 /**
  * aft — CloudFront for Next.js SSR (OpenNext)
  *
- * Origins: S3 (static assets) + Lambda Function URLs (server, image).
- * Behaviors route `/_next/static/*` and public files to S3; `/_next/image*`
- * to image Lambda; everything else to the server Lambda.
+ * Origins: S3 (static assets) + Lambda Function URLs (server, image) with
+ * Lambda OAC (sigv4). Behaviors route `/_next/static/*` and public files to
+ * S3; `/_next/image*` to image Lambda; everything else to the server Lambda.
+ *
+ * On redeploy, UpdateDistribution keeps origins/behaviors in sync.
  */
 import {
   CreateDistributionCommand,
+  UpdateDistributionCommand,
+  GetDistributionConfigCommand,
   CreateOriginAccessControlCommand,
   CreateFunctionCommand,
   UpdateFunctionCommand,
@@ -18,6 +22,7 @@ import {
   type CloudFrontClient,
   type CacheBehavior,
   type Origin,
+  type DistributionConfig,
 } from "@aws-sdk/client-cloudfront";
 
 const CACHE_OPTIMIZED = "658327ea-f89d-4fab-a63d-7e88639e58f6";
@@ -39,6 +44,7 @@ function handler(event) {
 async function findOrCreateOac(
   cf: CloudFrontClient,
   name: string,
+  originType: "s3" | "lambda",
 ): Promise<string> {
   const listed = await cf.send(new ListOriginAccessControlsCommand({}));
   const existing = listed.OriginAccessControlList?.Items?.find(
@@ -50,15 +56,15 @@ async function findOrCreateOac(
     new CreateOriginAccessControlCommand({
       OriginAccessControlConfig: {
         Name: name,
-        Description: `aft OAC for ${name}`,
+        Description: `aft OAC (${originType}) for ${name}`,
         SigningProtocol: "sigv4",
         SigningBehavior: "always",
-        OriginAccessControlOriginType: "s3",
+        OriginAccessControlOriginType: originType,
       },
     }),
   );
   const id = created.OriginAccessControl?.Id;
-  if (!id) throw new Error("Failed to create Origin Access Control");
+  if (!id) throw new Error(`Failed to create ${originType} Origin Access Control`);
   return id;
 }
 
@@ -117,10 +123,15 @@ async function ensureForwardHostFunction(
   return arn;
 }
 
-function lambdaOrigin(id: string, hostname: string): Origin {
+function lambdaOrigin(
+  id: string,
+  hostname: string,
+  lambdaOacId: string,
+): Origin {
   return {
     Id: id,
     DomainName: hostname,
+    OriginAccessControlId: lambdaOacId,
     CustomOriginConfig: {
       HTTPPort: 80,
       HTTPSPort: 443,
@@ -151,42 +162,19 @@ function s3Behavior(pathPattern: string, originId: string): CacheBehavior {
   };
 }
 
-export async function ensureSsrDistribution(
-  cf: CloudFrontClient,
-  opts: {
-    bucket: string;
-    region: string;
-    project: string;
-    serverFunctionHostname: string;
-    imageFunctionHostname?: string;
-    publicBehaviors: string[];
-    existingId?: string;
-  },
-): Promise<{ id: string; domainName: string; arn: string; created: boolean }> {
-  if (opts.existingId) {
-    const got = await cf.send(
-      new GetDistributionCommand({ Id: opts.existingId }),
-    );
-    const dist = got.Distribution;
-    if (!dist?.Id || !dist.DomainName || !dist.ARN) {
-      throw new Error(`CloudFront distribution ${opts.existingId} not found`);
-    }
-    return {
-      id: dist.Id,
-      domainName: dist.DomainName,
-      arn: dist.ARN,
-      created: false,
-    };
-  }
-
-  const oacName = `aft-${opts.project}`.slice(0, 64);
-  const oacId = await findOrCreateOac(cf, oacName);
-  const fnName = `aft-${opts.project}-xfh`
-    .toLowerCase()
-    .replace(/[^a-z0-9-_]/g, "-")
-    .slice(0, 64);
-  const cfFunctionArn = await ensureForwardHostFunction(cf, fnName);
-
+function buildSsrDistributionConfig(opts: {
+  project: string;
+  bucket: string;
+  region: string;
+  serverFunctionHostname: string;
+  imageFunctionHostname?: string;
+  publicBehaviors: string[];
+  s3OacId: string;
+  lambdaOacId: string;
+  cfFunctionArn: string;
+  callerReference?: string;
+  enabled?: boolean;
+}): DistributionConfig {
   const originDomain =
     opts.region === "us-east-1"
       ? `${opts.bucket}.s3.amazonaws.com`
@@ -196,20 +184,30 @@ export async function ensureSsrDistribution(
     {
       Id: "s3-origin",
       DomainName: originDomain,
-      OriginAccessControlId: oacId,
+      OriginAccessControlId: opts.s3OacId,
       S3OriginConfig: { OriginAccessIdentity: "" },
     },
-    lambdaOrigin("server-origin", opts.serverFunctionHostname),
+    lambdaOrigin(
+      "server-origin",
+      opts.serverFunctionHostname,
+      opts.lambdaOacId,
+    ),
   ];
   if (opts.imageFunctionHostname) {
-    origins.push(lambdaOrigin("image-origin", opts.imageFunctionHostname));
+    origins.push(
+      lambdaOrigin(
+        "image-origin",
+        opts.imageFunctionHostname,
+        opts.lambdaOacId,
+      ),
+    );
   }
 
   const viewerFn = {
     Quantity: 1,
     Items: [
       {
-        FunctionARN: cfFunctionArn,
+        FunctionARN: opts.cfFunctionArn,
         EventType: "viewer-request" as const,
       },
     ],
@@ -238,43 +236,129 @@ export async function ensureSsrDistribution(
     });
   }
 
+  return {
+    CallerReference:
+      opts.callerReference ?? `aft-ssr-${opts.project}-${Date.now()}`,
+    Comment: `aft Next.js SSR (OpenNext) for ${opts.project}`,
+    Enabled: opts.enabled ?? true,
+    DefaultRootObject: "",
+    Origins: {
+      Quantity: origins.length,
+      Items: origins,
+    },
+    DefaultCacheBehavior: {
+      TargetOriginId: "server-origin",
+      ViewerProtocolPolicy: "redirect-to-https",
+      AllowedMethods: {
+        Quantity: 7,
+        Items: [
+          "GET",
+          "HEAD",
+          "OPTIONS",
+          "PUT",
+          "POST",
+          "PATCH",
+          "DELETE",
+        ],
+        CachedMethods: { Quantity: 2, Items: ["GET", "HEAD"] },
+      },
+      Compress: true,
+      CachePolicyId: CACHE_DISABLED,
+      OriginRequestPolicyId: ORIGIN_REQ_ALL_EXCEPT_HOST,
+      FunctionAssociations: viewerFn,
+    },
+    CacheBehaviors: {
+      Quantity: behaviors.length,
+      Items: behaviors,
+    },
+  };
+}
+
+export async function ensureSsrDistribution(
+  cf: CloudFrontClient,
+  opts: {
+    bucket: string;
+    region: string;
+    project: string;
+    serverFunctionHostname: string;
+    imageFunctionHostname?: string;
+    publicBehaviors: string[];
+    existingId?: string;
+  },
+): Promise<{ id: string; domainName: string; arn: string; created: boolean }> {
+  const s3OacName = `aft-${opts.project}`.slice(0, 64);
+  const lambdaOacName = `aft-${opts.project}-lambda`.slice(0, 64);
+  const s3OacId = await findOrCreateOac(cf, s3OacName, "s3");
+  const lambdaOacId = await findOrCreateOac(cf, lambdaOacName, "lambda");
+  const fnName = `aft-${opts.project}-xfh`
+    .toLowerCase()
+    .replace(/[^a-z0-9-_]/g, "-")
+    .slice(0, 64);
+  const cfFunctionArn = await ensureForwardHostFunction(cf, fnName);
+
+  const shared = {
+    project: opts.project,
+    bucket: opts.bucket,
+    region: opts.region,
+    serverFunctionHostname: opts.serverFunctionHostname,
+    imageFunctionHostname: opts.imageFunctionHostname,
+    publicBehaviors: opts.publicBehaviors,
+    s3OacId,
+    lambdaOacId,
+    cfFunctionArn,
+  };
+
+  if (opts.existingId) {
+    const got = await cf.send(
+      new GetDistributionConfigCommand({ Id: opts.existingId }),
+    );
+    const etag = got.ETag;
+    const current = got.DistributionConfig;
+    if (!etag || !current?.CallerReference) {
+      throw new Error(
+        `Cannot load CloudFront config for ${opts.existingId}`,
+      );
+    }
+
+    const next = buildSsrDistributionConfig({
+      ...shared,
+      callerReference: current.CallerReference,
+      enabled: current.Enabled ?? true,
+    });
+
+    // Preserve aliases / price class / etc. from existing config where present
+    next.Aliases = current.Aliases;
+    next.PriceClass = current.PriceClass;
+    next.HttpVersion = current.HttpVersion;
+    next.IsIPV6Enabled = current.IsIPV6Enabled;
+    next.WebACLId = current.WebACLId;
+
+    await cf.send(
+      new UpdateDistributionCommand({
+        Id: opts.existingId,
+        IfMatch: etag,
+        DistributionConfig: next,
+      }),
+    );
+
+    const after = await cf.send(
+      new GetDistributionCommand({ Id: opts.existingId }),
+    );
+    const dist = after.Distribution;
+    if (!dist?.Id || !dist.DomainName || !dist.ARN) {
+      throw new Error(`CloudFront distribution ${opts.existingId} not found`);
+    }
+    return {
+      id: dist.Id,
+      domainName: dist.DomainName,
+      arn: dist.ARN,
+      created: false,
+    };
+  }
+
   const created = await cf.send(
     new CreateDistributionCommand({
-      DistributionConfig: {
-        CallerReference: `aft-ssr-${opts.project}-${Date.now()}`,
-        Comment: `aft Next.js SSR (OpenNext) for ${opts.project}`,
-        Enabled: true,
-        DefaultRootObject: "",
-        Origins: {
-          Quantity: origins.length,
-          Items: origins,
-        },
-        DefaultCacheBehavior: {
-          TargetOriginId: "server-origin",
-          ViewerProtocolPolicy: "redirect-to-https",
-          AllowedMethods: {
-            Quantity: 7,
-            Items: [
-              "GET",
-              "HEAD",
-              "OPTIONS",
-              "PUT",
-              "POST",
-              "PATCH",
-              "DELETE",
-            ],
-            CachedMethods: { Quantity: 2, Items: ["GET", "HEAD"] },
-          },
-          Compress: true,
-          CachePolicyId: CACHE_DISABLED,
-          OriginRequestPolicyId: ORIGIN_REQ_ALL_EXCEPT_HOST,
-          FunctionAssociations: viewerFn,
-        },
-        CacheBehaviors: {
-          Quantity: behaviors.length,
-          Items: behaviors,
-        },
-      },
+      DistributionConfig: buildSsrDistributionConfig(shared),
     }),
   );
 

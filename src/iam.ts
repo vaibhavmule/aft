@@ -27,7 +27,7 @@ export function createIamClient(region: string, credentials?: object) {
   });
 }
 
-/** Idempotent Lambda execution role with S3 / DynamoDB / SQS access for OpenNext. */
+/** Idempotent Lambda execution role with scoped S3 / DynamoDB / SQS for OpenNext. */
 export async function ensureLambdaRole(
   iam: IAMClient,
   opts: {
@@ -35,6 +35,8 @@ export async function ensureLambdaRole(
     bucket: string;
     tableName: string;
     queueArn: string;
+    region: string;
+    accountId: string;
   },
 ): Promise<string> {
   let roleArn: string | undefined;
@@ -51,7 +53,6 @@ export async function ensureLambdaRole(
       }),
     );
     roleArn = created.Role?.Arn;
-    // Attach basic logging
     await iam.send(
       new AttachRolePolicyCommand({
         RoleName: opts.roleName,
@@ -59,21 +60,29 @@ export async function ensureLambdaRole(
           "arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole",
       }),
     );
-    // IAM role propagation can lag briefly after create.
     await sleep(8_000);
   }
 
   if (!roleArn) throw new Error(`Failed to resolve IAM role ${opts.roleName}`);
 
+  const tableArn = `arn:aws:dynamodb:${opts.region}:${opts.accountId}:table/${opts.tableName}`;
   const inline = {
     Version: "2012-10-17",
     Statement: [
       {
-        Sid: "OpenNextS3",
+        Sid: "OpenNextS3List",
         Effect: "Allow",
-        Action: ["s3:GetObject", "s3:PutObject", "s3:ListBucket", "s3:DeleteObject"],
+        Action: ["s3:ListBucket"],
+        Resource: [`arn:aws:s3:::${opts.bucket}`],
+      },
+      {
+        Sid: "OpenNextS3Objects",
+        Effect: "Allow",
+        Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
         Resource: [
-          `arn:aws:s3:::${opts.bucket}`,
+          `arn:aws:s3:::${opts.bucket}/_cache/*`,
+          `arn:aws:s3:::${opts.bucket}/_aft/*`,
+          // OpenNext image optimizer / asset reads
           `arn:aws:s3:::${opts.bucket}/*`,
         ],
       },
@@ -88,15 +97,17 @@ export async function ensureLambdaRole(
           "dynamodb:BatchWriteItem",
           "dynamodb:UpdateItem",
         ],
-        Resource: [
-          `arn:aws:dynamodb:*:*:table/${opts.tableName}`,
-          `arn:aws:dynamodb:*:*:table/${opts.tableName}/index/*`,
-        ],
+        Resource: [tableArn, `${tableArn}/index/*`],
       },
       {
         Sid: "OpenNextSqs",
         Effect: "Allow",
-        Action: ["sqs:SendMessage", "sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"],
+        Action: [
+          "sqs:SendMessage",
+          "sqs:ReceiveMessage",
+          "sqs:DeleteMessage",
+          "sqs:GetQueueAttributes",
+        ],
         Resource: opts.queueArn,
       },
     ],

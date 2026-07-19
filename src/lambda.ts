@@ -1,5 +1,8 @@
 /**
  * aft — Lambda + Function URL helpers for OpenNext server / image / revalidation
+ *
+ * Function URLs use AuthType AWS_IAM. Only CloudFront (via OAC + resource
+ * policy) can invoke them — never Principal "*".
  */
 import {
   CreateFunctionCommand,
@@ -8,7 +11,9 @@ import {
   GetFunctionCommand,
   CreateFunctionUrlConfigCommand,
   GetFunctionUrlConfigCommand,
+  UpdateFunctionUrlConfigCommand,
   AddPermissionCommand,
+  RemovePermissionCommand,
   LambdaClient,
   waitUntilFunctionUpdated,
   Architecture,
@@ -26,7 +31,6 @@ async function uploadZipToS3(
   key: string,
   zipPath: string,
 ) {
-  // Server bundles can be large — multipart upload avoids buffering the whole zip.
   const upload = new Upload({
     client: s3,
     params: {
@@ -130,7 +134,27 @@ export async function ensureFunctionFromDir(
   return { name: opts.name, arn, created: false };
 }
 
-/** Public Function URL for CloudFront custom origin (AuthType NONE — MVP). */
+async function removePermissionQuiet(
+  lambda: LambdaClient,
+  functionName: string,
+  statementId: string,
+) {
+  try {
+    await lambda.send(
+      new RemovePermissionCommand({
+        FunctionName: functionName,
+        StatementId: statementId,
+      }),
+    );
+  } catch {
+    // already gone
+  }
+}
+
+/**
+ * Ensure Function URL exists with AuthType AWS_IAM (not public).
+ * Call grantCloudFrontFunctionUrlAccess after the distribution ARN is known.
+ */
 export async function ensureFunctionUrl(
   lambda: LambdaClient,
   functionName: string,
@@ -138,6 +162,19 @@ export async function ensureFunctionUrl(
   try {
     const got = await lambda.send(
       new GetFunctionUrlConfigCommand({ FunctionName: functionName }),
+    );
+    if (got.AuthType !== "AWS_IAM") {
+      await lambda.send(
+        new UpdateFunctionUrlConfigCommand({
+          FunctionName: functionName,
+          AuthType: "AWS_IAM",
+        }),
+      );
+    }
+    await removePermissionQuiet(
+      lambda,
+      functionName,
+      "FunctionURLAllowPublicAccess",
     );
     if (got.FunctionUrl) return got.FunctionUrl.replace(/\/$/, "");
   } catch {
@@ -147,29 +184,65 @@ export async function ensureFunctionUrl(
   const created = await lambda.send(
     new CreateFunctionUrlConfigCommand({
       FunctionName: functionName,
-      AuthType: "NONE",
+      AuthType: "AWS_IAM",
       InvokeMode: "BUFFERED",
     }),
   );
 
-  try {
-    await lambda.send(
-      new AddPermissionCommand({
-        FunctionName: functionName,
-        StatementId: "FunctionURLAllowPublicAccess",
-        Action: "lambda:InvokeFunctionUrl",
-        Principal: "*",
-        FunctionUrlAuthType: "NONE",
-      }),
-    );
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (!/ResourceConflictException|already exists/i.test(msg)) throw err;
-  }
-
   const url = created.FunctionUrl?.replace(/\/$/, "");
   if (!url) throw new Error(`Failed to create Function URL for ${functionName}`);
   return url;
+}
+
+/**
+ * Allow only this CloudFront distribution to invoke the Function URL (OAC).
+ * Grants both InvokeFunctionUrl and InvokeFunction (dual-auth requirement).
+ */
+export async function grantCloudFrontFunctionUrlAccess(
+  lambda: LambdaClient,
+  functionName: string,
+  distributionArn: string,
+) {
+  const statements: Array<{
+    id: string;
+    action: "lambda:InvokeFunctionUrl" | "lambda:InvokeFunction";
+  }> = [
+    {
+      id: "AllowCloudFrontInvokeFunctionUrl",
+      action: "lambda:InvokeFunctionUrl",
+    },
+    {
+      id: "AllowCloudFrontInvokeFunction",
+      action: "lambda:InvokeFunction",
+    },
+  ];
+
+  for (const s of statements) {
+    await removePermissionQuiet(lambda, functionName, s.id);
+    try {
+      await lambda.send(
+        new AddPermissionCommand({
+          FunctionName: functionName,
+          StatementId: s.id,
+          Action: s.action,
+          Principal: "cloudfront.amazonaws.com",
+          SourceArn: distributionArn,
+          ...(s.action === "lambda:InvokeFunctionUrl"
+            ? { FunctionUrlAuthType: "AWS_IAM" as const }
+            : {}),
+        }),
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (!/ResourceConflictException|already exists/i.test(msg)) throw err;
+    }
+  }
+
+  await removePermissionQuiet(
+    lambda,
+    functionName,
+    "FunctionURLAllowPublicAccess",
+  );
 }
 
 export function functionUrlHostname(functionUrl: string) {

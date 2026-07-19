@@ -35,6 +35,7 @@ import {
   ensureFunctionFromDir,
   ensureFunctionUrl,
   functionUrlHostname,
+  grantCloudFrontFunctionUrlAccess,
   safeFunctionName,
 } from "./lambda.js";
 import { runOpenNextBuild, resolveOpenNextOutput } from "./opennext.js";
@@ -134,6 +135,8 @@ export async function deploySsr(opts: {
     bucket,
     tableName,
     queueArn: queue.arn,
+    region: aws.region,
+    accountId: aws.accountId,
   });
   roleSpinner.succeed(`IAM role ready`);
 
@@ -220,7 +223,7 @@ export async function deploySsr(opts: {
 
   const cfSpinner = ora(
     existingDistId
-      ? "Using existing CloudFront distribution…"
+      ? "Updating CloudFront distribution…"
       : "Creating CloudFront distribution (first deploy can take a few minutes)…",
   ).start();
 
@@ -239,8 +242,17 @@ export async function deploySsr(opts: {
   cfSpinner.succeed(
     dist.created
       ? `Created CloudFront ${dist.id}`
-      : `Using CloudFront ${dist.id}`,
+      : `Updated CloudFront ${dist.id}`,
   );
+
+  const lockSpinner = ora(
+    "Locking Function URLs to CloudFront (IAM + OAC)…",
+  ).start();
+  await grantCloudFrontFunctionUrlAccess(aws.lambda, serverFn.name, dist.arn);
+  if (imageFnName) {
+    await grantCloudFrontFunctionUrlAccess(aws.lambda, imageFnName, dist.arn);
+  }
+  lockSpinner.succeed("Function URLs restricted to CloudFront");
 
   const policySpinner = ora(
     "Updating bucket policy for CloudFront OAC…",
@@ -282,6 +294,7 @@ export async function deploySsr(opts: {
 
   saveState(
     {
+      projectId: opts.state?.projectId,
       bucket,
       region: aws.region,
       distributionId: dist.id,
@@ -295,6 +308,7 @@ export async function deploySsr(opts: {
         : undefined,
       revalidationQueueUrl: queue.url,
       cacheTableName: tableName,
+      // Kept in local state for destroy / ops — not printed in success output
       serverFunctionUrl: serverUrl,
       imageFunctionUrl: imageUrl,
     },
@@ -305,6 +319,11 @@ export async function deploySsr(opts: {
   console.log();
   console.log(pc.green("Deployed Next.js SSR to your AWS account."));
   console.log(`  ${pc.bold(pc.cyan(url))}`);
+  console.log(
+    pc.dim(
+      "  Function URLs are private (AWS_IAM + CloudFront OAC). Use the CloudFront URL only.",
+    ),
+  );
   if (dist.created) {
     console.log(
       pc.dim(
