@@ -1,0 +1,217 @@
+/**
+ * aft — local workset SQLite DB (~/.aft/aft.sqlite)
+ *
+ * Open-source local index of projects + deployments. Cloud sync is a later product.
+ */
+import { DatabaseSync } from "node:sqlite";
+import { existsSync, mkdirSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { newDeployId, newProjectId } from "./ids.js";
+
+export type ProjectRow = {
+  id: string;
+  name: string;
+  path: string;
+  region: string;
+  framework: string | null;
+  bucket: string | null;
+  distribution_id: string | null;
+  domain: string | null;
+  archived: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type DeploymentRow = {
+  id: string;
+  project_id: string;
+  status: string;
+  url: string | null;
+  bytes_uploaded: number;
+  duration_ms: number;
+  estimated_cost_usd: number | null;
+  created_at: string;
+};
+
+function aftHome() {
+  const dir = join(homedir(), ".aft");
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+export function dbPath() {
+  return join(aftHome(), "aft.sqlite");
+}
+
+let cached: DatabaseSync | null = null;
+
+export function getDb(): DatabaseSync {
+  if (cached) return cached;
+  const db = new DatabaseSync(dbPath());
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS projects (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      path TEXT NOT NULL UNIQUE,
+      region TEXT NOT NULL,
+      framework TEXT,
+      bucket TEXT,
+      distribution_id TEXT,
+      domain TEXT,
+      archived INTEGER NOT NULL DEFAULT 0,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS deployments (
+      id TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL,
+      status TEXT NOT NULL,
+      url TEXT,
+      bytes_uploaded INTEGER NOT NULL DEFAULT 0,
+      duration_ms INTEGER NOT NULL DEFAULT 0,
+      estimated_cost_usd REAL,
+      created_at TEXT NOT NULL,
+      FOREIGN KEY (project_id) REFERENCES projects(id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_deployments_project
+      ON deployments(project_id, created_at DESC);
+  `);
+  cached = db;
+  return db;
+}
+
+export function upsertProject(input: {
+  id?: string;
+  name: string;
+  path: string;
+  region: string;
+  framework?: string;
+  bucket?: string;
+  distributionId?: string;
+  domain?: string;
+}): ProjectRow {
+  const db = getDb();
+  const now = new Date().toISOString();
+  const existing = db
+    .prepare("SELECT * FROM projects WHERE path = ?")
+    .get(input.path) as ProjectRow | undefined;
+
+  if (existing) {
+    db.prepare(
+      `UPDATE projects SET
+        name = ?, region = ?, framework = ?, bucket = ?,
+        distribution_id = ?, domain = ?, archived = 0, updated_at = ?
+       WHERE id = ?`,
+    ).run(
+      input.name,
+      input.region,
+      input.framework ?? existing.framework,
+      input.bucket ?? existing.bucket,
+      input.distributionId ?? existing.distribution_id,
+      input.domain ?? existing.domain,
+      now,
+      existing.id,
+    );
+    return db.prepare("SELECT * FROM projects WHERE id = ?").get(existing.id) as ProjectRow;
+  }
+
+  const id = input.id ?? newProjectId();
+  db.prepare(
+    `INSERT INTO projects
+      (id, name, path, region, framework, bucket, distribution_id, domain, archived, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+  ).run(
+    id,
+    input.name,
+    input.path,
+    input.region,
+    input.framework ?? null,
+    input.bucket ?? null,
+    input.distributionId ?? null,
+    input.domain ?? null,
+    now,
+    now,
+  );
+  return db.prepare("SELECT * FROM projects WHERE id = ?").get(id) as ProjectRow;
+}
+
+export function recordDeployment(input: {
+  projectId: string;
+  status: string;
+  url?: string;
+  bytesUploaded: number;
+  durationMs: number;
+  estimatedCostUsd?: number;
+}): DeploymentRow {
+  const db = getDb();
+  const id = newDeployId();
+  const now = new Date().toISOString();
+  db.prepare(
+    `INSERT INTO deployments
+      (id, project_id, status, url, bytes_uploaded, duration_ms, estimated_cost_usd, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).run(
+    id,
+    input.projectId,
+    input.status,
+    input.url ?? null,
+    input.bytesUploaded,
+    input.durationMs,
+    input.estimatedCostUsd ?? null,
+    now,
+  );
+  return db.prepare("SELECT * FROM deployments WHERE id = ?").get(id) as DeploymentRow;
+}
+
+export function listProjects(includeArchived = false): ProjectRow[] {
+  const db = getDb();
+  if (includeArchived) {
+    return db
+      .prepare("SELECT * FROM projects ORDER BY updated_at DESC")
+      .all() as ProjectRow[];
+  }
+  return db
+    .prepare("SELECT * FROM projects WHERE archived = 0 ORDER BY updated_at DESC")
+    .all() as ProjectRow[];
+}
+
+export function getProject(id: string): ProjectRow | undefined {
+  return getDb().prepare("SELECT * FROM projects WHERE id = ?").get(id) as
+    | ProjectRow
+    | undefined;
+}
+
+export function getProjectByPath(path: string): ProjectRow | undefined {
+  return getDb().prepare("SELECT * FROM projects WHERE path = ?").get(path) as
+    | ProjectRow
+    | undefined;
+}
+
+export function listDeployments(projectId: string): DeploymentRow[] {
+  return getDb()
+    .prepare(
+      "SELECT * FROM deployments WHERE project_id = ? ORDER BY created_at DESC",
+    )
+    .all(projectId) as DeploymentRow[];
+}
+
+export function archiveProject(id: string) {
+  getDb()
+    .prepare("UPDATE projects SET archived = 1, updated_at = ? WHERE id = ?")
+    .run(new Date().toISOString(), id);
+}
+
+/** Import .aft/state.json from a project directory into the workset if missing. */
+export function migrateStateIfNeeded(input: {
+  path: string;
+  name: string;
+  region: string;
+  framework?: string;
+  bucket?: string;
+  distributionId?: string;
+  domain?: string;
+  projectId?: string;
+}): ProjectRow {
+  return upsertProject(input);
+}

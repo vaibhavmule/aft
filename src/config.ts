@@ -19,6 +19,8 @@ export type AftConfig = {
 };
 
 export type AftState = {
+  /** Local workset project id (proj_…) */
+  projectId?: string;
   bucket: string;
   region: string;
   distributionId?: string;

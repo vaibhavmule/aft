@@ -4,6 +4,7 @@ import ora from "ora";
 import pc from "picocolors";
 import { createAwsClients } from "../aws.js";
 import { runBuild } from "../build.js";
+import { estimateMonthlyCost, formatBytes } from "../cost.js";
 import {
   loadConfig,
   loadState,
@@ -11,6 +12,7 @@ import {
   saveState,
 } from "../config.js";
 import { detectProject } from "../detect.js";
+import { recordDeployment, upsertProject } from "../db.js";
 import {
   bucketName,
   ensureBucket,
@@ -25,6 +27,7 @@ import {
 /**
  * Main path: detect → (optional) build → S3 + CloudFront in the caller's AWS account.
  * Credentials come from the AWS CLI config — see src/aws.ts.
+ * Successful deploys are indexed in the local SQLite workset (~/.aft/aft.sqlite).
  */
 export async function deployCommand(opts: {
   dir?: string;
@@ -35,6 +38,7 @@ export async function deployCommand(opts: {
   build?: boolean;
   skipBuild?: boolean;
 }) {
+  const started = Date.now();
   const cwd = process.cwd();
   const config = loadConfig(cwd);
   const detected = detectProject(cwd);
@@ -176,10 +180,17 @@ export async function deployCommand(opts: {
   policySpinner.succeed("Bucket policy updated");
 
   const uploadSpinner = ora("Uploading files…").start();
-  const { uploaded } = await syncDirectory(aws.s3, bucket, absDir, (msg) => {
-    uploadSpinner.text = msg;
-  });
-  uploadSpinner.succeed(`Uploaded ${uploaded} files`);
+  const { uploaded, bytes } = await syncDirectory(
+    aws.s3,
+    bucket,
+    absDir,
+    (msg) => {
+      uploadSpinner.text = msg;
+    },
+  );
+  uploadSpinner.succeed(
+    `Uploaded ${uploaded} files (${formatBytes(bytes)})`,
+  );
 
   if (opts.invalidate !== false && dist.id) {
     const inv = ora("Invalidating CloudFront cache…").start();
@@ -187,8 +198,33 @@ export async function deployCommand(opts: {
     inv.succeed("Invalidation submitted");
   }
 
+  const url = `https://${dist.domainName}`;
+  const cost = estimateMonthlyCost(bytes);
+  const durationMs = Date.now() - started;
+
+  const projectRow = upsertProject({
+    id: state?.projectId,
+    name: project,
+    path: cwd,
+    region,
+    framework: detected.framework,
+    bucket,
+    distributionId: dist.id,
+    domain: dist.domainName,
+  });
+
+  const deployment = recordDeployment({
+    projectId: projectRow.id,
+    status: "success",
+    url,
+    bytesUploaded: bytes,
+    durationMs,
+    estimatedCostUsd: cost.totalUsd,
+  });
+
   saveState(
     {
+      projectId: projectRow.id,
       bucket,
       region,
       distributionId: dist.id,
@@ -198,10 +234,12 @@ export async function deployCommand(opts: {
     cwd,
   );
 
-  const url = `https://${dist.domainName}`;
   console.log();
   console.log(pc.green("Deployed to your AWS account."));
   console.log(`  ${pc.bold(pc.cyan(url))}`);
+  console.log(`  project   ${projectRow.id}`);
+  console.log(`  deploy    ${deployment.id}`);
+  console.log(`  ${pc.dim(cost.label)}`);
   if (dist.created) {
     console.log(
       pc.dim(
@@ -209,4 +247,5 @@ export async function deployCommand(opts: {
       ),
     );
   }
+  console.log(pc.dim("  Workset: aft ui"));
 }

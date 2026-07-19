@@ -11,6 +11,9 @@ import {
   CreateInvalidationCommand,
   CreateOriginAccessControlCommand,
   GetDistributionCommand,
+  GetDistributionConfigCommand,
+  UpdateDistributionCommand,
+  DeleteDistributionCommand,
   ListOriginAccessControlsCommand,
 } from "@aws-sdk/client-cloudfront";
 import type { CloudFrontClient } from "@aws-sdk/client-cloudfront";
@@ -169,5 +172,65 @@ export async function invalidateDistribution(
         Paths: { Quantity: 1, Items: ["/*"] },
       },
     }),
+  );
+}
+
+/**
+ * Disable then delete a CloudFront distribution.
+ * Disable is async — caller should poll until Deployed before delete.
+ */
+export async function disableDistribution(
+  cf: CloudFrontClient,
+  distributionId: string,
+) {
+  const got = await cf.send(
+    new GetDistributionConfigCommand({ Id: distributionId }),
+  );
+  const config = got.DistributionConfig;
+  const etag = got.ETag;
+  if (!config || !etag) {
+    throw new Error(`Cannot load CloudFront config for ${distributionId}`);
+  }
+  if (config.Enabled) {
+    config.Enabled = false;
+    await cf.send(
+      new UpdateDistributionCommand({
+        Id: distributionId,
+        IfMatch: etag,
+        DistributionConfig: config,
+      }),
+    );
+  }
+}
+
+export async function waitDistributionDeployed(
+  cf: CloudFrontClient,
+  distributionId: string,
+  timeoutMs = 15 * 60_000,
+) {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    const got = await cf.send(
+      new GetDistributionCommand({ Id: distributionId }),
+    );
+    if (got.Distribution?.Status === "Deployed") return;
+    await new Promise((r) => setTimeout(r, 10_000));
+  }
+  throw new Error(
+    `Timed out waiting for CloudFront ${distributionId} to reach Deployed`,
+  );
+}
+
+export async function deleteDistribution(
+  cf: CloudFrontClient,
+  distributionId: string,
+) {
+  const got = await cf.send(
+    new GetDistributionConfigCommand({ Id: distributionId }),
+  );
+  const etag = got.ETag;
+  if (!etag) throw new Error(`Missing ETag for ${distributionId}`);
+  await cf.send(
+    new DeleteDistributionCommand({ Id: distributionId, IfMatch: etag }),
   );
 }

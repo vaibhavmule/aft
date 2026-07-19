@@ -32,7 +32,17 @@ npm run aft -- deploy --dry-run
 2. Prefer small PRs: one feature or fix.
 3. Don't expand into full PaaS (ECS/K8s/DBs) without discussion — frontend static/SPA first.
 4. Never commit `.aft/state.json`, AWS keys, or real account IDs in examples.
+5. Local workset lives in `~/.aft/aft.sqlite` — do not commit that path.
 
 ## License
 
 By contributing, you agree your contributions are licensed under Apache-2.0.
+
+## Local demo (weekend)
+
+```bash
+npm run build && npm link
+cd examples/hello
+aft deploy --skip-build
+aft ui
+```

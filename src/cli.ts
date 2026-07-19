@@ -4,12 +4,15 @@
  *
  * Open-source deploy tool: frontends → S3 + CloudFront in the user's AWS
  * account, authenticated via existing AWS CLI credentials.
+ * Local workset: ~/.aft/aft.sqlite + `aft ui`
  */
 import { Command } from "commander";
 import { deployCommand } from "./commands/deploy.js";
+import { destroyCommand } from "./commands/destroy.js";
 import { detectCommand } from "./commands/detect.js";
 import { initCommand } from "./commands/init.js";
 import { statusCommand } from "./commands/status.js";
+import { uiCommand } from "./commands/ui.js";
 
 const program = new Command();
 
@@ -46,9 +49,23 @@ program
   .action(deployCommand);
 
 program
+  .command("destroy")
+  .description("Delete this project's S3 bucket + CloudFront distribution")
+  .option("-p, --profile <profile>", "AWS CLI profile")
+  .option("-y, --yes", "Confirm destruction")
+  .action(destroyCommand);
+
+program
   .command("status")
-  .description("Show current deployment state")
+  .description("Show current deployment state + workset IDs")
   .option("-p, --profile <profile>", "AWS CLI profile")
   .action(statusCommand);
+
+program
+  .command("ui")
+  .description("Open local workset dashboard (SQLite, localhost)")
+  .option("--port <port>", "Port", "8787")
+  .option("--no-open", "Do not open the browser")
+  .action(uiCommand);
 
 program.parse();

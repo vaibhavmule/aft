@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>aft</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #000000;
+        --panel: #0a0a0a;
+        --panel-2: #111111;
+        --ink: #f5f5f5;
+        --muted: #888888;
+        --line: #222222;
+        --line-hover: #333333;
+        --ok: #e5e5e5;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+      }
+      header {
+        padding: 1.25rem 1.5rem;
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 1rem;
+      }
+      .brand {
+        font-size: 1.1rem;
+        font-weight: 600;
+        letter-spacing: -0.04em;
+        margin: 0;
+      }
+      .sub {
+        margin: 0.15rem 0 0;
+        color: var(--muted);
+        font-size: 0.8rem;
+      }
+      #count {
+        color: var(--muted);
+        font-size: 0.85rem;
+      }
+      main {
+        padding: 1.25rem 1.5rem 3rem;
+        max-width: 880px;
+        margin: 0 auto;
+      }
+      .hint {
+        color: var(--muted);
+        font-size: 0.85rem;
+        margin: 0 0 1rem;
+      }
+      .empty {
+        border: 1px solid var(--line);
+        background: var(--panel);
+        border-radius: 10px;
+        padding: 2.5rem 1.5rem;
+        text-align: center;
+      }
+      .empty h2 {
+        margin: 0 0 0.5rem;
+        font-size: 1.1rem;
+        font-weight: 600;
+      }
+      .empty p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      .empty code {
+        display: inline-block;
+        margin-top: 1rem;
+        padding: 0.45rem 0.75rem;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--panel-2);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.85rem;
+      }
+      .card {
+        border: 1px solid var(--line);
+        background: var(--panel);
+        border-radius: 10px;
+        padding: 1rem 1.1rem;
+        margin-bottom: 0.65rem;
+        transition: border-color 0.12s, background 0.12s;
+      }
+      .card.clickable { cursor: pointer; }
+      .card.clickable:hover {
+        border-color: var(--line-hover);
+        background: var(--panel-2);
+      }
+      .card-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 1rem;
+      }
+      .card h2 {
+        margin: 0;
+        font-size: 1rem;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+      .meta {
+        margin-top: 0.55rem;
+        color: var(--muted);
+        font-size: 0.8rem;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.65rem;
+        align-items: center;
+      }
+      a {
+        color: var(--ink);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      a:hover { opacity: 0.8; }
+      .id {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.75rem;
+        color: var(--muted);
+      }
+      .pill {
+        display: inline-block;
+        border: 1px solid var(--line);
+        color: var(--muted);
+        border-radius: 999px;
+        padding: 0.1rem 0.5rem;
+        font-size: 0.7rem;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .pill.live {
+        color: var(--ink);
+        border-color: #444;
+      }
+      .actions {
+        display: flex;
+        gap: 0.4rem;
+        flex-shrink: 0;
+      }
+      button, .btn {
+        appearance: none;
+        border: 1px solid var(--line);
+        background: var(--panel-2);
+        color: var(--ink);
+        border-radius: 6px;
+        padding: 0.35rem 0.65rem;
+        font: inherit;
+        font-size: 0.8rem;
+        cursor: pointer;
+        text-decoration: none;
+      }
+      button:hover, .btn:hover {
+        border-color: var(--line-hover);
+        background: #161616;
+      }
+      button.primary, .btn.primary {
+        background: #f5f5f5;
+        color: #000;
+        border-color: #f5f5f5;
+      }
+      button.primary:hover, .btn.primary:hover {
+        background: #fff;
+      }
+      .back {
+        border: none;
+        background: transparent;
+        color: var(--muted);
+        padding: 0;
+        margin-bottom: 1rem;
+      }
+      .back:hover { color: var(--ink); border: none; background: transparent; }
+      .section-label {
+        margin: 1.25rem 0 0.5rem;
+        color: var(--muted);
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        overflow: hidden;
+        background: var(--panel);
+      }
+      th, td {
+        text-align: left;
+        padding: 0.65rem 0.8rem;
+        border-bottom: 1px solid var(--line);
+        font-size: 0.85rem;
+      }
+      th {
+        color: var(--muted);
+        font-weight: 500;
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        background: var(--panel-2);
+      }
+      tr:last-child td { border-bottom: none; }
+      .path {
+        word-break: break-all;
+        color: var(--muted);
+        font-size: 0.8rem;
+      }
+      .toast {
+        position: fixed;
+        bottom: 1.25rem;
+        left: 50%;
+        transform: translateX(-50%);
+        background: #f5f5f5;
+        color: #000;
+        padding: 0.45rem 0.85rem;
+        border-radius: 6px;
+        font-size: 0.8rem;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s;
+      }
+      .toast.show { opacity: 1; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <p class="brand">aft</p>
+        <p class="sub">Local workset · your AWS deploys</p>
+      </div>
+      <p id="count"></p>
+    </header>
+    <main id="app"><p class="hint">Loading…</p></main>
+    <div class="toast" id="toast"></div>
+    <script>
+      const app = document.getElementById("app");
+      const countEl = document.getElementById("count");
+      const toastEl = document.getElementById("toast");
+
+      async function api(path) {
+        const res = await fetch(path);
+        if (!res.ok) throw new Error(await res.text());
+        return res.json();
+      }
+
+      async function latestDeploy(projectId) {
+        try {
+          const { deployments } = await api(`/api/projects/${projectId}`);
+          return deployments[0] || null;
+        } catch {
+          return null;
+        }
+      }
+
+      function toast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add("show");
+        setTimeout(() => toastEl.classList.remove("show"), 1400);
+      }
+
+      function money(n) {
+        if (n == null) return "—";
+        return `~$${Number(n).toFixed(2)}/mo`;
+      }
+
+      function formatBytes(bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+        return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+      }
+
+      function escapeHtml(s) {
+        return String(s)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function copyText(text) {
+        navigator.clipboard.writeText(text).then(
+          () => toast("Copied"),
+          () => toast("Copy failed"),
+        );
+      }
+
+      async function renderList(projects) {
+        countEl.textContent =
+          projects.length === 0
+            ? ""
+            : `${projects.length} site${projects.length === 1 ? "" : "s"}`;
+
+        if (!projects.length) {
+          app.innerHTML = `
+            <div class="empty">
+              <h2>No sites yet</h2>
+              <p>From any project folder, deploy to your AWS account:</p>
+              <code>aft deploy</code>
+              <p style="margin-top:1rem">Then refresh this page.</p>
+            </div>`;
+          return;
+        }
+
+        const withLatest = await Promise.all(
+          projects.map(async (p) => ({ p, latest: await latestDeploy(p.id) })),
+        );
+
+        app.innerHTML = `
+          <p class="hint">Click a site to see full deployment history.</p>
+          ${withLatest
+            .map(({ p, latest }) => {
+              const url = p.domain ? `https://${p.domain}` : null;
+              const lastLine = latest
+                ? `Last deploy ${new Date(latest.created_at).toLocaleString()} · ${money(latest.estimated_cost_usd)} · ${latest.id}`
+                : "No deploys recorded yet";
+              return `
+            <div class="card clickable" data-id="${p.id}">
+              <div class="card-top">
+                <div>
+                  <h2>${escapeHtml(p.name)}
+                    ${p.archived ? '<span class="pill">archived</span>' : url ? '<span class="pill live">live</span>' : ""}
+                  </h2>
+                  <div class="meta">
+                    <span class="id">${p.id}</span>
+                    <span>${escapeHtml(p.framework || "static")}</span>
+                    <span>${escapeHtml(p.region)}</span>
+                  </div>
+                  <div class="meta" style="margin-top:0.35rem">${escapeHtml(lastLine)}</div>
+                </div>
+                <div class="actions">
+                  ${
+                    url
+                      ? `<a class="btn primary" href="${url}" target="_blank" rel="noreferrer" data-stop>Open</a>`
+                      : ""
+                  }
+                  <button type="button" data-history="${p.id}" data-stop>History</button>
+                  <button type="button" data-copy="${p.id}" data-stop>Copy ID</button>
+                </div>
+              </div>
+            </div>`;
+            })
+            .join("")}`;
+
+        app.querySelectorAll(".card.clickable").forEach((el) => {
+          el.addEventListener("click", (e) => {
+            if (e.target.closest("[data-stop]")) return;
+            showProject(el.getAttribute("data-id"));
+          });
+        });
+        app.querySelectorAll("[data-history]").forEach((btn) => {
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            showProject(btn.getAttribute("data-history"));
+          });
+        });
+        app.querySelectorAll("[data-copy]").forEach((btn) => {
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            copyText(btn.getAttribute("data-copy"));
+          });
+        });
+      }
+
+      async function showProject(id) {
+        const { project, deployments } = await api(`/api/projects/${id}`);
+        const url = project.domain ? `https://${project.domain}` : null;
+        countEl.textContent = "";
+
+        const latest = deployments[0];
+        const rows = deployments
+          .map(
+            (d) => `
+          <tr>
+            <td class="id">${d.id}</td>
+            <td>${d.status}</td>
+            <td>${formatBytes(d.bytes_uploaded)}</td>
+            <td>${money(d.estimated_cost_usd)}</td>
+            <td>${new Date(d.created_at).toLocaleString()}</td>
+            <td>${d.url ? `<a href="${d.url}" target="_blank" rel="noreferrer">Open</a>` : "—"}</td>
+          </tr>`,
+          )
+          .join("");
+
+        app.innerHTML = `
+          <button class="back" id="back" type="button">← All sites</button>
+          <div class="card">
+            <div class="card-top">
+              <div>
+                <h2>${escapeHtml(project.name)}</h2>
+                <div class="meta">
+                  <span class="id">${project.id}</span>
+                  ${latest ? `<span>Est. ${money(latest.estimated_cost_usd)}</span>` : ""}
+                </div>
+                <p class="path" style="margin:0.65rem 0 0">${escapeHtml(project.path)}</p>
+              </div>
+              <div class="actions">
+                ${url ? `<a class="btn primary" href="${url}" target="_blank" rel="noreferrer">Open site</a>` : ""}
+                <button type="button" id="copy-proj">Copy ID</button>
+              </div>
+            </div>
+          </div>
+          <p class="section-label">Deploy history</p>
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th><th>Status</th><th>Size</th><th>Est. cost</th><th>When</th><th></th>
+              </tr>
+            </thead>
+            <tbody>${rows || `<tr><td colspan="6">No deployments yet</td></tr>`}</tbody>
+          </table>`;
+
+        document.getElementById("back").onclick = load;
+        document.getElementById("copy-proj").onclick = () =>
+          copyText(project.id);
+      }
+
+      async function load() {
+        const { projects } = await api("/api/projects");
+        await renderList(projects);
+      }
+
+      load().catch((err) => {
+        app.innerHTML = `<div class="empty"><h2>Couldn’t load workset</h2><p>${escapeHtml(err.message)}</p></div>`;
+      });
+    </script>
+  </body>
+</html>

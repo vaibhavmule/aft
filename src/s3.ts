@@ -13,6 +13,8 @@ import {
   PutObjectCommand,
   ListObjectsV2Command,
   DeleteObjectsCommand,
+  DeleteBucketCommand,
+  DeleteBucketPolicyCommand,
 } from "@aws-sdk/client-s3";
 import { createReadStream, readdirSync, statSync } from "node:fs";
 import { join, relative, extname } from "node:path";
@@ -147,9 +149,12 @@ export async function syncDirectory(
 ) {
   const files = walkFiles(localDir);
   let uploaded = 0;
+  let bytes = 0;
 
   for (const file of files) {
     const key = relative(localDir, file).split("\\").join("/");
+    const size = statSync(file).size;
+    bytes += size;
     onProgress?.(`upload ${key}`);
     await s3.send(
       new PutObjectCommand({
@@ -163,10 +168,10 @@ export async function syncDirectory(
     uploaded++;
   }
 
-  return { uploaded, files: files.length };
+  return { uploaded, files: files.length, bytes };
 }
 
-/** Delete all objects (used later for teardown / preview cleanup). */
+/** Delete all objects (used for teardown / preview cleanup). */
 export async function emptyBucketPrefix(s3: S3Client, bucket: string) {
   let token: string | undefined;
   do {
@@ -187,4 +192,15 @@ export async function emptyBucketPrefix(s3: S3Client, bucket: string) {
     }
     token = listed.IsTruncated ? listed.NextContinuationToken : undefined;
   } while (token);
+}
+
+/** Empty then delete a private aft bucket. */
+export async function deleteBucket(s3: S3Client, bucket: string) {
+  await emptyBucketPrefix(s3, bucket);
+  try {
+    await s3.send(new DeleteBucketPolicyCommand({ Bucket: bucket }));
+  } catch {
+    // policy may already be gone
+  }
+  await s3.send(new DeleteBucketCommand({ Bucket: bucket }));
 }
