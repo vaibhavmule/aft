@@ -15,6 +15,26 @@ import {
 } from "../db.js";
 import { loadState } from "../config.js";
 import { detectProject } from "../detect.js";
+import {
+  estimateStackCost,
+  inventoryFromState,
+} from "../cost.js";
+import { loadDeploySummary } from "../summary.js";
+import type { DeploySummary } from "../summary.js";
+import {
+  assertDestroyableState,
+  destroyProject,
+} from "../destroy-project.js";
+import type { DeploymentRow } from "../db.js";
+
+function parseDeploySummary(row: DeploymentRow): DeploySummary | null {
+  if (!row.summary_json) return null;
+  try {
+    return JSON.parse(row.summary_json) as DeploySummary;
+  } catch {
+    return null;
+  }
+}
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -39,6 +59,27 @@ function json(res: ServerResponse, status: number, body: unknown) {
   res.end(data);
 }
 
+function readBody(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    req.on("data", (c) => chunks.push(c));
+    req.on("end", () => resolve(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+
+async function readJsonBody(
+  req: IncomingMessage,
+): Promise<Record<string, unknown>> {
+  const raw = await readBody(req);
+  if (!raw.trim()) return {};
+  try {
+    return JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    throw new Error("Invalid JSON body");
+  }
+}
+
 function maybeMigrateCwd() {
   // If user opened UI while sitting in a deployed project, import state.
   const cwd = process.cwd();
@@ -60,7 +101,10 @@ function maybeMigrateCwd() {
 async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL) {
   if (req.method === "GET" && url.pathname === "/api/projects") {
     maybeMigrateCwd();
-    return json(res, 200, { projects: listProjectsWithStats(false) });
+    const includeArchived = url.searchParams.get("archived") !== "0";
+    return json(res, 200, {
+      projects: listProjectsWithStats(includeArchived),
+    });
   }
 
   if (req.method === "GET" && url.pathname === "/api/health") {
@@ -84,12 +128,111 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL) {
     return json(res, 200, { opened: project.path });
   }
 
+  const destroyMatch = url.pathname.match(
+    /^\/api\/projects\/([^/]+)\/destroy$/,
+  );
+  if (req.method === "POST" && destroyMatch) {
+    const project = getProject(decodeURIComponent(destroyMatch[1]));
+    if (!project) return json(res, 404, { error: "not found" });
+    if (project.archived) {
+      return json(res, 400, {
+        error: "Project already archived — AWS stack was destroyed.",
+      });
+    }
+    if (!existsSync(project.path)) {
+      return json(res, 404, { error: `folder missing: ${project.path}` });
+    }
+
+    let body: Record<string, unknown>;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      return json(res, 400, {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    if (body.confirm !== true) {
+      return json(res, 400, {
+        error: "Set confirm: true after reviewing the inventory.",
+      });
+    }
+    const confirmName =
+      typeof body.confirmName === "string" ? body.confirmName.trim() : "";
+    if (confirmName !== project.name) {
+      return json(res, 400, {
+        error: `Type the project name exactly to confirm: ${project.name}`,
+      });
+    }
+
+    const state = loadState(project.path);
+    try {
+      assertDestroyableState(state);
+    } catch (err) {
+      return json(res, 400, {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    const steps: string[] = [];
+    try {
+      const result = await destroyProject({
+        cwd: project.path,
+        profile:
+          typeof body.profile === "string" ? body.profile : undefined,
+        onProgress: (msg) => {
+          steps.push(msg);
+        },
+      });
+      return json(res, 200, {
+        ok: true,
+        archivedProjectId: result.archivedProjectId ?? project.id,
+        mode: result.mode,
+        steps,
+      });
+    } catch (err) {
+      return json(res, 500, {
+        error: err instanceof Error ? err.message : String(err),
+        steps,
+      });
+    }
+  }
+
   const projectMatch = url.pathname.match(/^\/api\/projects\/([^/]+)$/);
   if (req.method === "GET" && projectMatch) {
     const project = getProject(decodeURIComponent(projectMatch[1]));
     if (!project) return json(res, 404, { error: "not found" });
-    const deployments = listDeployments(project.id);
-    return json(res, 200, { project, deployments });
+    const deployments = listDeployments(project.id).map((d) => ({
+      ...d,
+      summary: parseDeploySummary(d),
+    }));
+    const state = existsSync(project.path) ? loadState(project.path) : null;
+    const mode =
+      state?.mode ??
+      (project.framework === "next-ssr" ? "ssr" : "static");
+    const bytes = deployments[0]?.bytes_uploaded ?? 0;
+    const inventory = state
+      ? inventoryFromState(state)
+      : inventoryFromState({
+          mode,
+          bucket: project.bucket ?? undefined,
+          distributionId: project.distribution_id ?? undefined,
+          domainName: project.domain ?? undefined,
+          region: project.region,
+        });
+    const cost = estimateStackCost(mode, bytes);
+    // Prefer per-deploy summary; fall back to last-summary.json for older rows
+    const deploySummary =
+      deployments[0]?.summary ??
+      (existsSync(project.path) ? loadDeploySummary(project.path) : null);
+    return json(res, 200, {
+      project,
+      deployments,
+      mode,
+      inventory,
+      cost,
+      deploySummary,
+    });
   }
 
   return json(res, 404, { error: "not found" });

@@ -1,0 +1,19 @@
+# Changelog
+
+## 0.1.0 — 2026-07-19
+
+### Added
+- Deploy static / SPA sites to **your** AWS account (S3 + CloudFront + OAC)
+- Next.js SSR via OpenNext (Lambda Function URLs + IAM + CloudFront OAC)
+- Local workset: `aft ui` + `~/.aft/aft.sqlite` (deploy history, inventory, cost estimates)
+- Per-deploy Deployment Summary (assets, functions, ISR, env count)
+- Env loading from `.env*` + optional `aft.json.env`
+- CDN preflight for unverified AWS accounts (fail before creating storage)
+- One-click destroy in workset UI (type project name to confirm)
+- Shared `aft destroy` teardown for static + SSR stacks
+- Clack-based CLI UX (intro / spinners / notes)
+
+### Notes
+- Requires **Node 22+** (nvm: `nvm use` — see `.nvmrc`)
+- Custom domains deferred
+- npm package name / publish TBD

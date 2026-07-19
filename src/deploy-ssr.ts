@@ -7,11 +7,12 @@
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { mkdirSync } from "node:fs";
-import ora from "ora";
+import { spin, aftNote, aftOutro } from "./term.js";
 import pc from "picocolors";
 import type { AwsClients } from "./aws.js";
 import type { AftConfig, AftState } from "./config.js";
 import { saveState } from "./config.js";
+import { recordDeployment, upsertProject } from "./db.js";
 import { Architecture } from "@aws-sdk/client-lambda";
 import {
   bucketName,
@@ -39,6 +40,14 @@ import {
   safeFunctionName,
 } from "./lambda.js";
 import { runOpenNextBuild, resolveOpenNextOutput } from "./opennext.js";
+import {
+  buildDeploySummary,
+  printDeploySummary,
+  saveDeploySummary,
+} from "./summary.js";
+import { estimateStackCost } from "./cost.js";
+import type { DeployEnv } from "./env.js";
+import { mergeBuildEnv } from "./env.js";
 
 const CACHE_PREFIX = "_cache";
 
@@ -51,12 +60,14 @@ export async function deploySsr(opts: {
   skipBuild?: boolean;
   dryRun?: boolean;
   invalidate?: boolean;
+  deployEnv?: DeployEnv;
 }) {
   const { cwd, project, aws } = opts;
+  const deployEnv = opts.deployEnv ?? { vars: {}, sources: [], count: 0 };
 
   let openNext;
   if (opts.skipBuild) {
-    const spinner = ora("Using existing .open-next output…").start();
+    const spinner = spin("Using existing .open-next output…");
     try {
       openNext = resolveOpenNextOutput(cwd);
       spinner.succeed("Found .open-next output");
@@ -65,11 +76,15 @@ export async function deploySsr(opts: {
       throw err;
     }
   } else {
-    const buildSpinner = ora("Building with OpenNext…").start();
+    const buildSpinner = spin("Building with OpenNext…");
     try {
-      openNext = await runOpenNextBuild(cwd, (line) => {
-        buildSpinner.text = line.slice(0, 80);
-      });
+      openNext = await runOpenNextBuild(
+        cwd,
+        (line) => {
+          buildSpinner.text = line.slice(0, 80);
+        },
+        mergeBuildEnv(deployEnv),
+      );
       buildSpinner.succeed("OpenNext build complete");
     } catch (err) {
       buildSpinner.fail("OpenNext build failed");
@@ -111,25 +126,25 @@ export async function deploySsr(opts: {
   const existingDistId =
     opts.state?.mode === "ssr" ? opts.state.distributionId : undefined;
 
-  const bucketSpinner = ora("Ensuring S3 bucket…").start();
+  const bucketSpinner = spin("Ensuring S3 bucket…");
   const createdBucket = await ensureBucket(aws.s3, bucket, aws.region);
   bucketSpinner.succeed(
     createdBucket ? `Created bucket ${bucket}` : `Using bucket ${bucket}`,
   );
 
-  const tableSpinner = ora("Ensuring DynamoDB revalidation table…").start();
+  const tableSpinner = spin("Ensuring DynamoDB revalidation table…");
   const table = await ensureRevalidationTable(aws.dynamodb, tableName);
   tableSpinner.succeed(
     table.created ? `Created table ${tableName}` : `Using table ${tableName}`,
   );
 
-  const queueSpinner = ora("Ensuring SQS revalidation queue…").start();
+  const queueSpinner = spin("Ensuring SQS revalidation queue…");
   const queue = await ensureRevalidationQueue(aws.sqs, queueName);
   queueSpinner.succeed(
     queue.created ? `Created queue ${queueName}` : `Using queue ${queueName}`,
   );
 
-  const roleSpinner = ora("Ensuring IAM role for Lambdas…").start();
+  const roleSpinner = spin("Ensuring IAM role for Lambdas…");
   const roleArn = await ensureLambdaRole(aws.iam, {
     roleName,
     bucket,
@@ -144,6 +159,7 @@ export async function deploySsr(opts: {
   mkdirSync(zipRoot, { recursive: true });
 
   const serverEnv: Record<string, string> = {
+    ...deployEnv.vars,
     CACHE_BUCKET_NAME: bucket,
     CACHE_BUCKET_KEY_PREFIX: CACHE_PREFIX,
     CACHE_BUCKET_REGION: aws.region,
@@ -152,7 +168,7 @@ export async function deploySsr(opts: {
     CACHE_DYNAMO_TABLE: tableName,
   };
 
-  const serverSpinner = ora("Deploying server Lambda…").start();
+  const serverSpinner = spin("Deploying server Lambda…");
   const serverFn = await ensureFunctionFromDir(aws.lambda, aws.s3, {
     name: serverName,
     sourceDir: openNext.serverDir,
@@ -173,7 +189,7 @@ export async function deploySsr(opts: {
   let imageUrl: string | undefined;
   let imageFnName: string | undefined;
   if (openNext.imageDir) {
-    const imageSpinner = ora("Deploying image optimization Lambda…").start();
+    const imageSpinner = spin("Deploying image optimization Lambda…");
     const imageFn = await ensureFunctionFromDir(aws.lambda, aws.s3, {
       name: imageName,
       sourceDir: openNext.imageDir,
@@ -199,7 +215,7 @@ export async function deploySsr(opts: {
   }
 
   if (openNext.revalidationDir) {
-    const revSpinner = ora("Deploying revalidation Lambda…").start();
+    const revSpinner = spin("Deploying revalidation Lambda…");
     const revFn = await ensureFunctionFromDir(aws.lambda, aws.s3, {
       name: revalidateName,
       sourceDir: openNext.revalidationDir,
@@ -221,47 +237,52 @@ export async function deploySsr(opts: {
     );
   }
 
-  const cfSpinner = ora(
+  const cfSpinner = spin(
     existingDistId
       ? "Updating CloudFront distribution…"
       : "Creating CloudFront distribution (first deploy can take a few minutes)…",
-  ).start();
-
-  const dist = await ensureSsrDistribution(aws.cloudfront, {
-    bucket,
-    region: aws.region,
-    project,
-    serverFunctionHostname: functionUrlHostname(serverUrl),
-    imageFunctionHostname: imageUrl
-      ? functionUrlHostname(imageUrl)
-      : undefined,
-    publicBehaviors: openNext.publicBehaviors,
-    existingId: existingDistId,
-  });
-
-  cfSpinner.succeed(
-    dist.created
-      ? `Created CloudFront ${dist.id}`
-      : `Updated CloudFront ${dist.id}`,
   );
 
-  const lockSpinner = ora(
+  let dist;
+  try {
+    dist = await ensureSsrDistribution(aws.cloudfront, {
+      bucket,
+      region: aws.region,
+      project,
+      serverFunctionHostname: functionUrlHostname(serverUrl),
+      imageFunctionHostname: imageUrl
+        ? functionUrlHostname(imageUrl)
+        : undefined,
+      publicBehaviors: openNext.publicBehaviors,
+      existingId: existingDistId,
+    });
+    cfSpinner.succeed(
+      dist.created
+        ? `Created CloudFront ${dist.id}`
+        : `Updated CloudFront ${dist.id}`,
+    );
+  } catch (err) {
+    cfSpinner.fail("CloudFront setup failed");
+    throw err;
+  }
+
+  const lockSpinner = spin(
     "Locking Function URLs to CloudFront (IAM + OAC)…",
-  ).start();
+  );
   await grantCloudFrontFunctionUrlAccess(aws.lambda, serverFn.name, dist.arn);
   if (imageFnName) {
     await grantCloudFrontFunctionUrlAccess(aws.lambda, imageFnName, dist.arn);
   }
   lockSpinner.succeed("Function URLs restricted to CloudFront");
 
-  const policySpinner = ora(
+  const policySpinner = spin(
     "Updating bucket policy for CloudFront OAC…",
-  ).start();
+  );
   await putBucketPolicyForOac(aws.s3, bucket, dist.arn);
   policySpinner.succeed("Bucket policy updated");
 
-  const assetsSpinner = ora("Uploading static assets…").start();
-  const { uploaded: assetsUploaded } = await syncDirectory(
+  const assetsSpinner = spin("Uploading static assets…");
+  const assetsSync = await syncDirectory(
     aws.s3,
     bucket,
     openNext.assetsDir,
@@ -270,10 +291,11 @@ export async function deploySsr(opts: {
     },
     { openNextAssets: true },
   );
+  const { uploaded: assetsUploaded, bytes: assetBytes } = assetsSync;
   assetsSpinner.succeed(`Uploaded ${assetsUploaded} assets`);
 
   if (openNext.cacheDir) {
-    const cacheSpinner = ora("Uploading ISR cache…").start();
+    const cacheSpinner = spin("Uploading ISR cache…");
     const { uploaded: cacheUploaded } = await syncDirectory(
       aws.s3,
       bucket,
@@ -287,14 +309,81 @@ export async function deploySsr(opts: {
   }
 
   if (opts.invalidate !== false && dist.id) {
-    const inv = ora("Invalidating CloudFront cache…").start();
+    const inv = spin("Invalidating CloudFront cache…");
     await invalidateDistribution(aws.cloudfront, dist.id);
     inv.succeed("Invalidation submitted");
   }
 
+  const url = `https://${dist.domainName}`;
+  const projectRow = upsertProject({
+    id: opts.state?.projectId,
+    name: project,
+    path: cwd,
+    region: aws.region,
+    framework: "next-ssr",
+    bucket,
+    distributionId: dist.id,
+    domain: dist.domainName,
+  });
+  const cost = estimateStackCost("ssr", assetBytes);
+
+  const functions = [
+    {
+      name: serverFn.name,
+      role: "Server",
+      runtime: "nodejs20.x",
+      memoryMb: 1024,
+      timeoutSec: 30,
+    },
+  ];
+  if (imageFnName) {
+    functions.push({
+      name: imageFnName,
+      role: "Image",
+      runtime: "nodejs20.x",
+      memoryMb: 1536,
+      timeoutSec: 30,
+    });
+  }
+  if (openNext.revalidationDir) {
+    functions.push({
+      name: revalidateName,
+      role: "Revalidate",
+      runtime: "nodejs20.x",
+      memoryMb: 256,
+      timeoutSec: 30,
+    });
+  }
+
+  const summary = buildDeploySummary({
+    framework: "Next.js (OpenNext)",
+    mode: "ssr",
+    assetsDir: openNext.assetsDir,
+    functions,
+    isr: [
+      { kind: "DynamoDB", id: tableName },
+      {
+        kind: "SQS",
+        id: queue.url.split("/").pop() ?? queue.url,
+      },
+    ],
+    envVarCount: deployEnv.count,
+  });
+  saveDeploySummary(summary, cwd);
+
+  const deployment = recordDeployment({
+    projectId: projectRow.id,
+    status: "success",
+    url,
+    bytesUploaded: assetBytes,
+    durationMs: 0,
+    estimatedCostUsd: cost.totalUsd,
+    summary,
+  });
+
   saveState(
     {
-      projectId: opts.state?.projectId,
+      projectId: projectRow.id,
       bucket,
       region: aws.region,
       distributionId: dist.id,
@@ -308,32 +397,29 @@ export async function deploySsr(opts: {
         : undefined,
       revalidationQueueUrl: queue.url,
       cacheTableName: tableName,
-      // Kept in local state for destroy / ops — not printed in success output
       serverFunctionUrl: serverUrl,
       imageFunctionUrl: imageUrl,
+      lambdaRoleName: roleName,
     },
     cwd,
   );
 
-  const url = `https://${dist.domainName}`;
-  console.log();
-  console.log(pc.green("Deployed Next.js SSR to your AWS account."));
-  console.log(`  ${pc.bold(pc.cyan(url))}`);
-  console.log(
-    pc.dim(
-      "  Function URLs are private (AWS_IAM + CloudFront OAC). Use the CloudFront URL only.",
-    ),
+  printDeploySummary(summary);
+
+  aftNote(
+    [
+      pc.bold(pc.cyan(url)),
+      cost.label,
+      `project ${projectRow.id}  ·  deploy ${deployment.id}`,
+      "Function URLs are private — use the CloudFront URL only.",
+      dist.created
+        ? "New CDN can take 5–15 minutes worldwide."
+        : "",
+      "Workset: aft ui",
+    ]
+      .filter(Boolean)
+      .join("\n"),
+    "Live",
   );
-  if (dist.created) {
-    console.log(
-      pc.dim(
-        "  (New distributions can take 5–15 minutes to become fully available.)",
-      ),
-    );
-  }
-  console.log(
-    pc.dim(
-      "  Stack: OpenNext → S3 assets + Lambda (server/image/revalidate) + CloudFront",
-    ),
-  );
+  aftOutro("Deployed Next.js SSR to your AWS account");
 }

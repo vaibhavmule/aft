@@ -1,20 +1,24 @@
 {
   "name": "aft",
   "version": "0.1.0",
-  "description": "Deploy static sites to your AWS account — Vercel DX, AWS ownership.",
+  "description": "Deploy frontends to your AWS account — Vercel-like DX, AWS ownership.",
   "type": "module",
   "bin": {
-    "aft": "./dist/cli.js"
+    "aft": "./dist/bin.js"
   },
   "files": [
     "dist",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "CHANGELOG.md"
   ],
   "scripts": {
     "build": "tsc && node scripts/copy-ui.mjs",
     "dev": "tsc --watch",
-    "aft": "node --import tsx src/cli.ts"
+    "aft": "node --import tsx src/bin.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "npm run build && node --test 'dist/**/*.test.js'",
+    "prepublishOnly": "npm run build"
   },
   "engines": {
     "node": ">=22"
@@ -26,12 +30,20 @@
     "deploy",
     "static",
     "spa",
-    "cli"
+    "cli",
+    "nextjs",
+    "opennext",
+    "ssr",
+    "vite"
   ],
   "license": "Apache-2.0",
+  "homepage": "https://github.com/vaibhavmule/aft#readme",
+  "bugs": {
+    "url": "https://github.com/vaibhavmule/aft/issues"
+  },
   "repository": {
     "type": "git",
-    "url": "https://github.com/vaibhavmule/aft"
+    "url": "git+https://github.com/vaibhavmule/aft.git"
   },
   "dependencies": {
     "@aws-sdk/client-cloudfront": "^3.848.0",
@@ -43,9 +55,9 @@
     "@aws-sdk/client-sts": "^3.848.0",
     "@aws-sdk/credential-providers": "^3.848.0",
     "@aws-sdk/lib-storage": "^3.848.0",
+    "@clack/prompts": "^1.7.0",
     "commander": "^14.0.0",
     "mime-types": "^3.0.1",
-    "ora": "^8.2.0",
     "picocolors": "^1.1.1"
   },
   "devDependencies": {

@@ -21,7 +21,7 @@ aft destroy # tears down what it created
 
 Why: Amplify/Vercel-like DX without giving up the AWS account. Credentials = existing AWS CLI. Inventory stays local (`~/.aft/aft.sqlite`) so destroy is always possible.
 
-Dogfooded against Polymerize apps on 2026-07-19 (executive + internal-dash SSR, main Frontend static) — preview URLs verified then destroyed.
+Requires Node 22+ (nvm-friendly). Dogfooded against real apps; preview stacks destroyed after verify.
 
 Repo: https://github.com/vaibhavmule/aft
 
@@ -31,9 +31,39 @@ Repo: https://github.com/vaibhavmule/aft
 
 **Topics:** Developer Tools, Open Source, AWS
 
+**Gallery (prep):**
+- Terminal: `aft deploy` with Deployment Summary / Live URL note
+- Screenshot: `aft ui` project detail (inventory + destroy)
+- Optional: before/after vs “click through AWS Console”
+
 ## Checklist (day-of)
 
-- [ ] Hello / SSR example stacks destroyed if not needed
-- [ ] README + GIF or asciinema of deploy → URL → `aft ui`
+- [ ] Hello / SSR / Vite example stacks destroyed if not needed
+- [ ] README + GIF or asciinema of `detect` → `deploy --dry-run` → (live) → `aft ui`
+- [ ] CloudFront unlocked on launch AWS account; smoke `aft deploy --profile aft`
 - [ ] Post Show HN first, then PH
-- [ ] Monitor GitHub issues for AWS credential / region questions
+- [ ] Monitor GitHub issues for AWS credential / region / CF-verify questions
+
+## Demo recording script
+
+```bash
+nvm use
+cd /path/to/aft && npm run build && npm link
+cd examples/hello
+aft detect
+aft deploy --dry-run
+# aft deploy --profile aft   # only after Support unlocks CloudFront
+aft ui --no-open
+# open http://127.0.0.1:8787 — capture workset screenshot
+```
+
+Asciinema: `asciinema rec aft-demo.cast` then convert to GIF for README.
+
+## Reply snippets
+
+**Credentials:** aft uses your AWS CLI login (`~/.aws` / `--profile`). No separate aft account.
+
+**CloudFront blocked:** New accounts need Account Verification in AWS Support — paste:  
+`Account Verification before I can add new CloudFront resources, currently it is blocked to create`
+
+**vs Amplify / Vercel:** Same DX idea; resources stay in **your** AWS; OSS + local workset.

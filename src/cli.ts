@@ -1,11 +1,14 @@
 #!/usr/bin/env node
 /**
- * aft CLI entrypoint
+ * aft CLI (loaded via bin.ts so SQLite ExperimentalWarning can be filtered first)
  *
  * Open-source deploy tool: frontends → S3 + CloudFront in the user's AWS
  * account, authenticated via existing AWS CLI credentials.
  * Local workset: ~/.aft/aft.sqlite + `aft ui`
  */
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { Command } from "commander";
 import { deployCommand } from "./commands/deploy.js";
 import { destroyCommand } from "./commands/destroy.js";
@@ -14,14 +17,26 @@ import { initCommand } from "./commands/init.js";
 import { statusCommand } from "./commands/status.js";
 import { uiCommand } from "./commands/ui.js";
 
+function packageVersion(): string {
+  try {
+    const root = join(dirname(fileURLToPath(import.meta.url)), "..");
+    const pkg = JSON.parse(
+      readFileSync(join(root, "package.json"), "utf8"),
+    ) as { version?: string };
+    return pkg.version ?? "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+}
+
 const program = new Command();
 
 program
   .name("aft")
   .description(
-    "Open source: better Amplify + Vercel DX — deploy frontends to your AWS account (AWS CLI credentials).",
+    "Deploy frontends to your AWS account (uses your AWS CLI login).",
   )
-  .version("0.1.0");
+  .version(packageVersion());
 
 program
   .command("init")
@@ -38,21 +53,19 @@ program
 
 program
   .command("deploy")
-  .description(
-    "Build (if needed) → S3 + CloudFront (Next.js SSR via OpenNext/Lambda)",
-  )
+  .description("Deploy this app to your AWS account")
   .option("-d, --dir <dir>", "Directory to deploy (overrides aft.json)")
   .option("-p, --profile <profile>", "AWS CLI profile (same as AWS_PROFILE)")
   .option("-r, --region <region>", "AWS region")
   .option("--build", "Force run build before deploy")
   .option("--skip-build", "Upload existing output folder only")
   .option("--no-invalidate", "Skip CloudFront invalidation")
-  .option("--dry-run", "Show what would happen without uploading")
+  .option("--dry-run", "Show what would happen without AWS or uploading")
   .action(deployCommand);
 
 program
   .command("destroy")
-  .description("Delete this project's S3 bucket + CloudFront distribution")
+  .description("Delete this project's AWS resources")
   .option("-p, --profile <profile>", "AWS CLI profile")
   .option("-y, --yes", "Confirm destruction")
   .action(destroyCommand);
@@ -65,7 +78,7 @@ program
 
 program
   .command("ui")
-  .description("Open local workset dashboard (SQLite, localhost)")
+  .description("Open local workset dashboard (localhost)")
   .option("--port <port>", "Port", "8787")
   .option("--no-open", "Do not open the browser")
   .action(uiCommand);

@@ -3,7 +3,7 @@
  *
  * Goal: feel like Vercel/Amplify auto-detect for common frontends.
  * Anything that produces a static folder can deploy today.
- * Next.js SSR deploys via OpenNext → Lambda + CloudFront — see PRODUCT.md.
+ * Next.js SSR deploys via OpenNext → Lambda + CloudFront.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

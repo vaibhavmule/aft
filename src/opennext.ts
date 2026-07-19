@@ -24,12 +24,13 @@ function run(
   args: string[],
   cwd: string,
   onLine?: (line: string) => void,
+  env?: NodeJS.ProcessEnv,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, {
       cwd,
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, FORCE_COLOR: "0" },
+      env: { ...(env ?? process.env), FORCE_COLOR: "0" },
       shell: process.platform === "win32",
     });
 
@@ -58,6 +59,7 @@ function run(
 export async function runOpenNextBuild(
   cwd: string,
   onLine?: (line: string) => void,
+  env?: NodeJS.ProcessEnv,
 ): Promise<OpenNextOutput> {
   onLine?.("Running OpenNext build (@opennextjs/aws)…");
   await run(
@@ -65,6 +67,7 @@ export async function runOpenNextBuild(
     ["--yes", "@opennextjs/aws@latest", "build"],
     cwd,
     onLine,
+    env,
   );
   return resolveOpenNextOutput(cwd);
 }

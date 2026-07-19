@@ -121,10 +121,17 @@ const SKIP_NAMES = new Set([
   "aft.json",
 ]);
 
+function shouldSkipEntry(entry: string) {
+  if (SKIP_NAMES.has(entry)) return true;
+  // Never upload secrets / env files
+  if (entry === ".env" || entry.startsWith(".env.")) return true;
+  return false;
+}
+
 function walkFiles(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir)) {
-    if (SKIP_NAMES.has(entry)) continue;
+    if (shouldSkipEntry(entry)) continue;
     const full = join(dir, entry);
     const st = statSync(full);
     if (st.isDirectory()) out.push(...walkFiles(full));

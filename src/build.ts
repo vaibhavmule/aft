@@ -20,6 +20,7 @@ export function runBuild(
   cwd: string,
   script: string,
   onLine?: (line: string) => void,
+  env?: NodeJS.ProcessEnv,
 ): Promise<void> {
   const pm = packageManager(cwd);
   const args =
@@ -35,7 +36,7 @@ export function runBuild(
     const child = spawn(pm, args, {
       cwd,
       stdio: ["ignore", "pipe", "pipe"],
-      env: { ...process.env, FORCE_COLOR: "0" },
+      env: { ...(env ?? process.env), FORCE_COLOR: "0" },
       shell: process.platform === "win32",
     });
 

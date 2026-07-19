@@ -16,6 +16,8 @@ export type AftConfig = {
   /** Run framework build before upload when a build script exists */
   build?: boolean;
   framework?: string;
+  /** Non-secret / shareable public env defaults (secrets → .env.local) */
+  env?: Record<string, string>;
 };
 
 export type AftState = {
@@ -35,6 +37,8 @@ export type AftState = {
   cacheTableName?: string;
   serverFunctionUrl?: string;
   imageFunctionUrl?: string;
+  /** IAM execution role name for SSR Lambdas */
+  lambdaRoleName?: string;
 };
 
 const CONFIG_FILE = "aft.json";

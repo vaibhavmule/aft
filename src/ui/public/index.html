@@ -4,27 +4,42 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>aft</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;700&display=swap"
+      rel="stylesheet"
+    />
     <style>
       :root {
         color-scheme: dark;
-        --bg: #000000;
-        --panel: #0a0a0a;
-        --panel-2: #111111;
-        --ink: #f5f5f5;
-        --muted: #888888;
-        --line: #222222;
-        --line-hover: #333333;
-        --ok: #7dcea0;
+        /* OpenCode-like: one mono face everywhere (IBM Plex ≈ Berkeley Mono fallback) */
+        --font: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
+          "Liberation Mono", monospace;
+        --bg: #0a0909;
+        --panel: #121010;
+        --panel-2: #1a1818;
+        --ink: #f1ecec;
+        --muted: #8e8b8b;
+        --line: #2a2727;
+        --line-hover: #3d3939;
+        --ok: #03b000;
         --fail: #e07070;
         --warn: #c9a227;
+        --radius: 4px;
       }
       * { box-sizing: border-box; }
       body {
         margin: 0;
         min-height: 100vh;
-        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+        font-family: var(--font);
+        font-size: 14px;
+        font-weight: 400;
+        line-height: 1.5;
+        letter-spacing: 0;
         background: var(--bg);
         color: var(--ink);
+        -webkit-font-smoothing: antialiased;
       }
       header {
         padding: 1.25rem 1.5rem;
@@ -36,15 +51,16 @@
         flex-wrap: wrap;
       }
       .brand {
-        font-size: 1.1rem;
-        font-weight: 600;
-        letter-spacing: -0.04em;
+        font-size: 1.125rem;
+        font-weight: 700;
+        letter-spacing: 0;
         margin: 0;
       }
       .sub {
         margin: 0.15rem 0 0;
         color: var(--muted);
-        font-size: 0.8rem;
+        font-size: 0.8125rem;
+        font-weight: 400;
       }
       .header-right {
         display: flex;
@@ -79,10 +95,11 @@
         border: 1px solid var(--line);
         background: var(--panel);
         color: var(--ink);
-        border-radius: 6px;
+        border-radius: var(--radius);
         padding: 0.45rem 0.7rem;
         font: inherit;
-        font-size: 0.85rem;
+        font-size: 0.8125rem;
+        font-weight: 400;
       }
       .toolbar input[type="search"]:focus {
         outline: none;
@@ -90,40 +107,40 @@
       }
       .hint {
         color: var(--muted);
-        font-size: 0.85rem;
+        font-size: 0.8125rem;
         margin: 0 0 1rem;
       }
       .empty {
         border: 1px solid var(--line);
         background: var(--panel);
-        border-radius: 10px;
+        border-radius: var(--radius);
         padding: 2.5rem 1.5rem;
         text-align: center;
       }
       .empty h2 {
         margin: 0 0 0.5rem;
-        font-size: 1.1rem;
-        font-weight: 600;
+        font-size: 1rem;
+        font-weight: 700;
       }
       .empty p {
         margin: 0;
         color: var(--muted);
-        font-size: 0.9rem;
+        font-size: 0.875rem;
       }
       .empty code {
         display: inline-block;
         margin-top: 1rem;
         padding: 0.45rem 0.75rem;
         border: 1px solid var(--line);
-        border-radius: 6px;
+        border-radius: var(--radius);
         background: var(--panel-2);
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 0.85rem;
+        font-family: var(--font);
+        font-size: 0.8125rem;
       }
       .card {
         border: 1px solid var(--line);
         background: var(--panel);
-        border-radius: 10px;
+        border-radius: var(--radius);
         padding: 1rem 1.1rem;
         margin-bottom: 0.65rem;
         transition: border-color 0.12s, background 0.12s;
@@ -141,9 +158,9 @@
       }
       .card h2 {
         margin: 0;
-        font-size: 1rem;
-        font-weight: 600;
-        letter-spacing: -0.02em;
+        font-size: 0.9375rem;
+        font-weight: 700;
+        letter-spacing: 0;
         display: flex;
         align-items: center;
         gap: 0.45rem;
@@ -152,7 +169,8 @@
       .meta {
         margin-top: 0.55rem;
         color: var(--muted);
-        font-size: 0.8rem;
+        font-size: 0.75rem;
+        font-weight: 400;
         display: flex;
         flex-wrap: wrap;
         gap: 0.65rem;
@@ -165,7 +183,7 @@
       }
       a:hover { opacity: 0.8; }
       .id {
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-family: var(--font);
         font-size: 0.75rem;
         color: var(--muted);
       }
@@ -173,9 +191,10 @@
         display: inline-block;
         border: 1px solid var(--line);
         color: var(--muted);
-        border-radius: 999px;
-        padding: 0.1rem 0.5rem;
-        font-size: 0.7rem;
+        border-radius: var(--radius);
+        padding: 0.1rem 0.45rem;
+        font-size: 0.6875rem;
+        font-weight: 500;
         text-transform: uppercase;
         letter-spacing: 0.04em;
       }
@@ -207,24 +226,44 @@
         border: 1px solid var(--line);
         background: var(--panel-2);
         color: var(--ink);
-        border-radius: 6px;
-        padding: 0.35rem 0.65rem;
-        font: inherit;
-        font-size: 0.8rem;
+        border-radius: var(--radius);
+        padding: 0.4rem 0.7rem;
+        font-family: var(--font);
+        font-size: 0.8125rem;
+        font-weight: 500;
+        line-height: 1.5;
         cursor: pointer;
         text-decoration: none;
       }
       button:hover, .btn:hover {
         border-color: var(--line-hover);
-        background: #161616;
+        background: #221f1f;
       }
       button.primary, .btn.primary {
-        background: #f5f5f5;
-        color: #000;
-        border-color: #f5f5f5;
+        background: var(--ink);
+        color: var(--bg);
+        border-color: var(--ink);
+        font-weight: 500;
       }
       button.primary:hover, .btn.primary:hover {
         background: #fff;
+      }
+      button.danger {
+        color: var(--fail);
+        border-color: #4a2a2a;
+        background: #1a1010;
+      }
+      button.danger:hover {
+        border-color: var(--fail);
+        background: #241414;
+      }
+      button.danger.primary {
+        background: var(--fail);
+        color: #140808;
+        border-color: var(--fail);
+      }
+      button.danger.primary:hover {
+        background: #f08080;
       }
       button:disabled {
         opacity: 0.5;
@@ -249,7 +288,7 @@
         width: 100%;
         border-collapse: collapse;
         border: 1px solid var(--line);
-        border-radius: 10px;
+        border-radius: var(--radius);
         overflow: hidden;
         background: var(--panel);
       }
@@ -257,12 +296,12 @@
         text-align: left;
         padding: 0.65rem 0.8rem;
         border-bottom: 1px solid var(--line);
-        font-size: 0.85rem;
+        font-size: 0.8125rem;
       }
       th {
         color: var(--muted);
         font-weight: 500;
-        font-size: 0.75rem;
+        font-size: 0.6875rem;
         text-transform: uppercase;
         letter-spacing: 0.04em;
         background: var(--panel-2);
@@ -271,33 +310,175 @@
       .path {
         word-break: break-all;
         color: var(--muted);
-        font-size: 0.8rem;
+        font-size: 0.75rem;
       }
       .footer-note {
         margin-top: 1.5rem;
         color: var(--muted);
-        font-size: 0.8rem;
+        font-size: 0.75rem;
       }
       .footer-note code {
-        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-        font-size: 0.78rem;
+        font-family: var(--font);
+        font-size: 0.75rem;
       }
       .toast {
         position: fixed;
         bottom: 1.25rem;
         left: 50%;
         transform: translateX(-50%);
-        background: #f5f5f5;
-        color: #000;
+        background: var(--ink);
+        color: var(--bg);
         padding: 0.45rem 0.85rem;
-        border-radius: 6px;
-        font-size: 0.8rem;
+        border-radius: var(--radius);
+        font-family: var(--font);
+        font-size: 0.8125rem;
+        font-weight: 500;
         opacity: 0;
         pointer-events: none;
         transition: opacity 0.2s;
         z-index: 10;
       }
       .toast.show { opacity: 1; }
+      .cost-total {
+        font-weight: 700;
+        color: var(--ink);
+      }
+      .cost-note {
+        color: var(--muted);
+        font-size: 0.75rem;
+        margin: 0.5rem 0 0;
+      }
+      td.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .deploy-block {
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: var(--panel);
+        margin-bottom: 0.65rem;
+        overflow: hidden;
+      }
+      .deploy-block-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 0.75rem;
+        padding: 0.75rem 0.9rem;
+        flex-wrap: wrap;
+      }
+      .deploy-block-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.55rem;
+        align-items: center;
+        color: var(--muted);
+        font-size: 0.75rem;
+        margin-top: 0.35rem;
+      }
+      .deploy-summary {
+        border-top: 1px solid var(--line);
+        padding: 0.75rem 0.9rem 0.85rem;
+        background: var(--panel-2);
+        font-size: 0.8125rem;
+      }
+      .deploy-summary h4 {
+        margin: 0 0 0.45rem;
+        font-size: 0.8125rem;
+        font-weight: 700;
+      }
+      .deploy-summary .sum-line {
+        color: var(--muted);
+        font-size: 0.75rem;
+        margin: 0.25rem 0;
+      }
+      .deploy-summary .sum-line strong {
+        color: var(--ink);
+        font-weight: 500;
+      }
+      .deploy-summary .fn-line {
+        margin: 0.2rem 0 0.2rem 0.85rem;
+        color: var(--muted);
+        font-size: 0.75rem;
+      }
+      .modal-backdrop {
+        position: fixed;
+        inset: 0;
+        background: rgba(0, 0, 0, 0.72);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 1.25rem;
+        z-index: 40;
+      }
+      .modal {
+        width: min(480px, 100%);
+        max-height: min(90vh, 640px);
+        overflow: auto;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        padding: 1.15rem 1.2rem 1.25rem;
+      }
+      .modal h3 {
+        margin: 0 0 0.5rem;
+        font-size: 0.9375rem;
+        font-weight: 700;
+      }
+      .modal .warn {
+        color: var(--fail);
+        font-size: 0.8125rem;
+        margin: 0 0 0.85rem;
+      }
+      .modal .hint {
+        margin-bottom: 0.65rem;
+      }
+      .modal label {
+        display: block;
+        color: var(--muted);
+        font-size: 0.75rem;
+        margin: 0.85rem 0 0.35rem;
+      }
+      .modal input[type="text"] {
+        width: 100%;
+        appearance: none;
+        border: 1px solid var(--line);
+        background: var(--panel-2);
+        color: var(--ink);
+        border-radius: var(--radius);
+        padding: 0.45rem 0.7rem;
+        font: inherit;
+        font-size: 0.8125rem;
+      }
+      .modal input[type="text"]:focus {
+        outline: none;
+        border-color: #555;
+      }
+      .modal-actions {
+        display: flex;
+        gap: 0.5rem;
+        justify-content: flex-end;
+        margin-top: 1.1rem;
+        flex-wrap: wrap;
+      }
+      .modal .inv-list {
+        margin: 0;
+        padding: 0.55rem 0.7rem;
+        border: 1px solid var(--line);
+        border-radius: var(--radius);
+        background: var(--panel-2);
+        max-height: 180px;
+        overflow: auto;
+        font-size: 0.75rem;
+        color: var(--muted);
+      }
+      .modal .inv-list li {
+        margin: 0.2rem 0;
+        list-style: none;
+      }
+      .modal .status {
+        margin: 0.75rem 0 0;
+        font-size: 0.75rem;
+        color: var(--muted);
+        min-height: 1.2em;
+      }
     </style>
   </head>
   <body>
@@ -472,10 +653,11 @@
           <div class="toolbar">
             <input type="search" id="search" placeholder="Filter by name, id, domain…" value="${escapeHtml(searchQuery)}" />
           </div>
-          <p class="hint">Click a site for history. Deploy from the CLI — this UI only reads your local workset.</p>
+          <p class="hint">Click a site for deploy history. Archived = destroyed in AWS (kept locally).</p>
           ${filtered
             .map((p) => {
-              const url = p.domain ? `https://${p.domain}` : null;
+              const url = p.domain && !p.archived ? `https://${p.domain}` : null;
+              const deadUrl = p.domain && p.archived ? `https://${p.domain}` : null;
               const count = Number(p.deploy_count) || 0;
               const countLabel =
                 count === 0
@@ -498,7 +680,11 @@
                     <span>${escapeHtml(p.region)}</span>
                     <span>${countLabel}</span>
                   </div>
-                  <div class="meta" style="margin-top:0.35rem">${escapeHtml(lastLine)}</div>
+                  <div class="meta" style="margin-top:0.35rem">${escapeHtml(lastLine)}${
+                    deadUrl
+                      ? ` · was ${escapeHtml(deadUrl.replace(/^https:\/\//, ""))}`
+                      : ""
+                  }</div>
                 </div>
                 <div class="actions">
                   ${
@@ -515,7 +701,7 @@
             })
             .join("")}
           <p class="footer-note">
-            To tear down AWS resources: <code>aft destroy</code>
+            Local workset only · AWS teardown via project detail Destroy
             · <a href="https://github.com/vaibhavmule/aft#commands" target="_blank" rel="noreferrer">docs</a>
           </p>`;
 
@@ -585,19 +771,103 @@
           return;
         }
 
-        const { project, deployments } = data;
-        const url = project.domain ? `https://${project.domain}` : null;
+        const { project, deployments, mode, inventory, cost } = data;
+        const isArchived = Boolean(project.archived);
+        const url =
+          project.domain && !isArchived ? `https://${project.domain}` : null;
         const latest = deployments[0];
-        const rows = deployments
+
+        const historyHtml =
+          deployments.length === 0
+            ? `<p class="hint">No deployments yet</p>`
+            : deployments
+                .map((d, idx) => {
+                  const s =
+                    d.summary ||
+                    (idx === 0 && data.deploySummary
+                      ? data.deploySummary
+                      : null);
+                  const summaryBody = s
+                    ? `
+                <div class="deploy-summary">
+                  <h4>${escapeHtml(s.framework)} · ${escapeHtml(s.mode)}</h4>
+                  <p class="sum-line"><strong>Static Assets</strong> ${s.assets.all}
+                    · HTML ${s.assets.html}
+                    · JS ${s.assets.js}
+                    · CSS ${s.assets.css}
+                    · Image ${s.assets.image}
+                    · Font ${s.assets.font}
+                    · Misc ${s.assets.misc}
+                  </p>
+                  <p class="sum-line"><strong>Functions</strong> ${(s.functions || []).length}</p>
+                  ${(s.functions || [])
+                    .map(
+                      (f) =>
+                        `<div class="fn-line">${escapeHtml(f.role)} · ${escapeHtml(f.name)} · ${escapeHtml(f.runtime)}${f.memoryMb ? ` · ${f.memoryMb} MB` : ""}${f.timeoutSec ? ` · ≤ ${f.timeoutSec}s` : ""}</div>`,
+                    )
+                    .join("")}
+                  ${
+                    (s.isr || []).length
+                      ? `<p class="sum-line"><strong>ISR / cache</strong> ${s.isr.length}</p>${s.isr
+                          .map(
+                            (i) =>
+                              `<div class="fn-line">${escapeHtml(i.kind)} · ${escapeHtml(i.id)}</div>`,
+                          )
+                          .join("")}`
+                      : ""
+                  }
+                  ${
+                    s.envVarCount > 0
+                      ? `<p class="sum-line"><strong>Env</strong> ${s.envVarCount} var${s.envVarCount === 1 ? "" : "s"} loaded</p>`
+                      : ""
+                  }
+                </div>`
+                    : `<div class="deploy-summary"><p class="sum-line">No summary recorded for this deploy — redeploy to capture one.</p></div>`;
+
+                  return `
+            <div class="deploy-block">
+              <div class="deploy-block-head">
+                <div>
+                  <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap">
+                    <span class="id">${escapeHtml(d.id)}</span>
+                    ${statusPill(d.status)}
+                    ${idx === 0 && !isArchived ? '<span class="pill live">latest</span>' : ""}
+                  </div>
+                  <div class="deploy-block-meta">
+                    <span>${formatBytes(d.bytes_uploaded)}</span>
+                    <span>${money(d.estimated_cost_usd)}</span>
+                    <span title="${escapeHtml(new Date(d.created_at).toLocaleString())}">${relativeTime(d.created_at)}</span>
+                  </div>
+                </div>
+                <div class="actions">
+                  ${d.url && !isArchived ? `<a class="btn" href="${escapeHtml(d.url)}" target="_blank" rel="noreferrer">Open</a>` : ""}
+                </div>
+              </div>
+              ${summaryBody}
+            </div>`;
+                })
+                .join("");
+
+        const invRows = (inventory || [])
           .map(
-            (d) => `
+            (i) => `
           <tr>
-            <td class="id">${d.id}</td>
-            <td>${statusPill(d.status)}</td>
-            <td>${formatBytes(d.bytes_uploaded)}</td>
-            <td>${money(d.estimated_cost_usd)}</td>
-            <td title="${escapeHtml(new Date(d.created_at).toLocaleString())}">${relativeTime(d.created_at)}</td>
-            <td>${d.url ? `<a href="${d.url}" target="_blank" rel="noreferrer">Open</a>` : "—"}</td>
+            <td>${escapeHtml(i.service)}</td>
+            <td>${escapeHtml(i.kind)}</td>
+            <td class="id">${escapeHtml(i.id)}</td>
+            <td class="path">${escapeHtml(i.detail || "—")}</td>
+          </tr>`,
+          )
+          .join("");
+
+        const costRows = (cost?.lines || [])
+          .map(
+            (l) => `
+          <tr>
+            <td>${escapeHtml(l.service)}</td>
+            <td>${escapeHtml(l.resource)}</td>
+            <td class="num">$${Number(l.usd).toFixed(2)}</td>
+            <td class="path">${escapeHtml(l.note)}</td>
           </tr>`,
           )
           .join("");
@@ -608,13 +878,14 @@
             <div class="card-top">
               <div>
                 <h2>${escapeHtml(project.name)}
-                  ${url ? '<span class="pill live">live</span>' : ""}
+                  ${isArchived ? '<span class="pill">archived</span>' : url ? '<span class="pill live">live</span>' : ""}
+                  <span class="pill">${escapeHtml(mode || "static")}</span>
                   ${latest ? statusPill(latest.status) : ""}
                 </h2>
                 <div class="meta">
                   <span class="id">${project.id}</span>
                   <span>${deployments.length} deploy${deployments.length === 1 ? "" : "s"}</span>
-                  ${latest ? `<span>Est. ${money(latest.estimated_cost_usd)}</span>` : ""}
+                  ${cost ? `<span class="cost-total">${escapeHtml(cost.label)}</span>` : ""}
                 </div>
                 <p class="path" style="margin:0.65rem 0 0">${escapeHtml(project.path)}</p>
               </div>
@@ -623,22 +894,53 @@
                 ${url ? `<button type="button" id="copy-url">Copy URL</button>` : ""}
                 <button type="button" id="open-folder">Open folder</button>
                 <button type="button" id="copy-proj">Copy ID</button>
+                ${
+                  !isArchived
+                    ? `<button type="button" class="danger" id="destroy-btn">Destroy</button>`
+                    : ""
+                }
               </div>
             </div>
           </div>
-          <p class="section-label">Deploy history</p>
+
+          <p class="section-label">AWS resources (what aft created)</p>
           <table>
             <thead>
-              <tr>
-                <th>ID</th><th>Status</th><th>Size</th><th>Est. cost</th><th>When</th><th></th>
-              </tr>
+              <tr><th>Service</th><th>Kind</th><th>ID</th><th>Detail</th></tr>
             </thead>
-            <tbody>${rows || `<tr><td colspan="6">No deployments yet</td></tr>`}</tbody>
+            <tbody>${
+              invRows ||
+              `<tr><td colspan="4">No inventory yet — open UI from the project folder after deploy, or check .aft/state.json</td></tr>`
+            }</tbody>
           </table>
+
+          <p class="section-label">Estimated monthly cost (low traffic)</p>
+          <table>
+            <thead>
+              <tr><th>Service</th><th>Line</th><th>USD/mo</th><th>Assumption</th></tr>
+            </thead>
+            <tbody>
+              ${costRows || `<tr><td colspan="4">—</td></tr>`}
+              ${
+                cost
+                  ? `<tr><td colspan="2" class="cost-total">Total (estimate)</td><td class="num cost-total">$${Number(cost.totalUsd).toFixed(2)}</td><td></td></tr>`
+                  : ""
+              }
+            </tbody>
+          </table>
+          <p class="cost-note">${escapeHtml(cost?.disclaimer || "Estimate only — not your AWS bill.")}</p>
+
+          <p class="section-label">Deploy history</p>
+          ${historyHtml}
           <p class="footer-note">
-            Destroy this stack from the project folder: <code>aft destroy</code>
-            (not available from the UI — intentional).
-          </p>`;
+            ${
+              isArchived
+                ? "Archived — AWS resources were destroyed. Local deploy history is kept."
+                : "Destroy removes AWS resources permanently, then archives this project locally (history kept)."
+            }
+            · CLI: <code>aft destroy --yes</code>
+          </p>
+          <div id="destroy-modal-root"></div>`;
 
         document.getElementById("back").onclick = () => loadList();
         document.getElementById("copy-proj").onclick = () =>
@@ -653,6 +955,92 @@
             toast("Opening folder");
           } catch (err) {
             toast(err.message || "Open failed");
+          }
+        };
+        const destroyBtn = document.getElementById("destroy-btn");
+        if (destroyBtn) {
+          destroyBtn.onclick = () =>
+            openDestroyModal({
+              project,
+              inventory: inventory || [],
+              mode: mode || "static",
+            });
+        }
+      }
+
+      function openDestroyModal({ project, inventory, mode }) {
+        const root = document.getElementById("destroy-modal-root");
+        if (!root) return;
+        const invHtml =
+          (inventory || [])
+            .map(
+              (i) =>
+                `<li><strong>${escapeHtml(i.service)}</strong> ${escapeHtml(i.kind)} · ${escapeHtml(i.id)}</li>`,
+            )
+            .join("") || "<li>No inventory recorded</li>";
+
+        root.innerHTML = `
+          <div class="modal-backdrop" id="destroy-backdrop">
+            <div class="modal" role="dialog" aria-modal="true" aria-labelledby="destroy-title">
+              <h3 id="destroy-title">Destroy ${escapeHtml(project.name)}?</h3>
+              <p class="warn">This permanently deletes the AWS stack (${escapeHtml(mode)}). Local deploy history stays archived in the workset.</p>
+              <p class="hint">Resources that will be deleted:</p>
+              <ul class="inv-list">${invHtml}</ul>
+              <label for="destroy-confirm-name">Type <strong>${escapeHtml(project.name)}</strong> to confirm</label>
+              <input type="text" id="destroy-confirm-name" autocomplete="off" spellcheck="false" placeholder="${escapeHtml(project.name)}" />
+              <p class="status" id="destroy-status"></p>
+              <div class="modal-actions">
+                <button type="button" id="destroy-cancel">Cancel</button>
+                <button type="button" class="danger primary" id="destroy-confirm" disabled>Destroy everything</button>
+              </div>
+            </div>
+          </div>`;
+
+        const input = document.getElementById("destroy-confirm-name");
+        const confirmBtn = document.getElementById("destroy-confirm");
+        const statusEl = document.getElementById("destroy-status");
+        const close = () => {
+          root.innerHTML = "";
+        };
+
+        document.getElementById("destroy-cancel").onclick = close;
+        document.getElementById("destroy-backdrop").onclick = (e) => {
+          if (e.target.id === "destroy-backdrop" && confirmBtn.dataset.busy !== "1") {
+            close();
+          }
+        };
+
+        const syncEnabled = () => {
+          confirmBtn.disabled =
+            input.value.trim() !== project.name || confirmBtn.dataset.busy === "1";
+        };
+        input.addEventListener("input", syncEnabled);
+        input.focus();
+
+        confirmBtn.onclick = async () => {
+          if (input.value.trim() !== project.name) return;
+          confirmBtn.dataset.busy = "1";
+          confirmBtn.disabled = true;
+          input.disabled = true;
+          statusEl.textContent =
+            "Destroying AWS resources… CloudFront can take several minutes.";
+          try {
+            await api(`/api/projects/${project.id}/destroy`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                confirm: true,
+                confirmName: project.name,
+              }),
+            });
+            toast("Destroyed — project archived");
+            close();
+            await showProject(project.id);
+          } catch (err) {
+            statusEl.textContent = err.message || "Destroy failed";
+            confirmBtn.dataset.busy = "0";
+            input.disabled = false;
+            syncEnabled();
           }
         };
       }

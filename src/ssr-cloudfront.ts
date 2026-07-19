@@ -131,6 +131,7 @@ function lambdaOrigin(
   return {
     Id: id,
     DomainName: hostname,
+    OriginPath: "",
     OriginAccessControlId: lambdaOacId,
     CustomOriginConfig: {
       HTTPPort: 80,
@@ -143,6 +144,12 @@ function lambdaOrigin(
       OriginReadTimeout: 60,
       OriginKeepaliveTimeout: 5,
     },
+    CustomHeaders: {
+      Quantity: 0,
+      Items: [],
+    },
+    ConnectionAttempts: 3,
+    ConnectionTimeout: 10,
   };
 }
 
@@ -184,8 +191,15 @@ function buildSsrDistributionConfig(opts: {
     {
       Id: "s3-origin",
       DomainName: originDomain,
+      OriginPath: "",
       OriginAccessControlId: opts.s3OacId,
       S3OriginConfig: { OriginAccessIdentity: "" },
+      CustomHeaders: {
+        Quantity: 0,
+        Items: [],
+      },
+      ConnectionAttempts: 3,
+      ConnectionTimeout: 10,
     },
     lambdaOrigin(
       "server-origin",
@@ -314,30 +328,38 @@ export async function ensureSsrDistribution(
     );
     const etag = got.ETag;
     const current = got.DistributionConfig;
-    if (!etag || !current?.CallerReference) {
+    if (!etag || !current) {
       throw new Error(
         `Cannot load CloudFront config for ${opts.existingId}`,
       );
     }
 
-    const next = buildSsrDistributionConfig({
-      ...shared,
-      callerReference: current.CallerReference,
-      enabled: current.Enabled ?? true,
-    });
-
-    // Preserve aliases / price class / etc. from existing config where present
-    next.Aliases = current.Aliases;
-    next.PriceClass = current.PriceClass;
-    next.HttpVersion = current.HttpVersion;
-    next.IsIPV6Enabled = current.IsIPV6Enabled;
-    next.WebACLId = current.WebACLId;
+    // Only mutate origin hostnames / OAC on the existing config so all
+    // required CloudFront fields (Logging, SmoothStreaming, etc.) stay valid.
+    const items = current.Origins?.Items ?? [];
+    for (const origin of items) {
+      if (origin.Id === "server-origin") {
+        origin.DomainName = opts.serverFunctionHostname;
+        origin.OriginAccessControlId = lambdaOacId;
+      }
+      if (origin.Id === "image-origin" && opts.imageFunctionHostname) {
+        origin.DomainName = opts.imageFunctionHostname;
+        origin.OriginAccessControlId = lambdaOacId;
+      }
+      if (origin.Id === "s3-origin") {
+        origin.OriginAccessControlId = s3OacId;
+      }
+    }
+    if (current.Origins) {
+      current.Origins.Items = items;
+      current.Origins.Quantity = items.length;
+    }
 
     await cf.send(
       new UpdateDistributionCommand({
         Id: opts.existingId,
         IfMatch: etag,
-        DistributionConfig: next,
+        DistributionConfig: current,
       }),
     );
 

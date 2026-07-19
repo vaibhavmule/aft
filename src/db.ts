@@ -31,6 +31,8 @@ export type DeploymentRow = {
   bytes_uploaded: number;
   duration_ms: number;
   estimated_cost_usd: number | null;
+  /** JSON string of DeploySummary for this deploy (nullable for older rows) */
+  summary_json: string | null;
   created_at: string;
 };
 
@@ -71,14 +73,25 @@ export function getDb(): DatabaseSync {
       bytes_uploaded INTEGER NOT NULL DEFAULT 0,
       duration_ms INTEGER NOT NULL DEFAULT 0,
       estimated_cost_usd REAL,
+      summary_json TEXT,
       created_at TEXT NOT NULL,
       FOREIGN KEY (project_id) REFERENCES projects(id)
     );
     CREATE INDEX IF NOT EXISTS idx_deployments_project
       ON deployments(project_id, created_at DESC);
   `);
+  migrateDeploymentsSchema(db);
   cached = db;
   return db;
+}
+
+function migrateDeploymentsSchema(db: DatabaseSync) {
+  const cols = db
+    .prepare(`PRAGMA table_info(deployments)`)
+    .all() as { name: string }[];
+  if (!cols.some((c) => c.name === "summary_json")) {
+    db.exec(`ALTER TABLE deployments ADD COLUMN summary_json TEXT`);
+  }
 }
 
 export function upsertProject(input: {
@@ -143,14 +156,18 @@ export function recordDeployment(input: {
   bytesUploaded: number;
   durationMs: number;
   estimatedCostUsd?: number;
+  /** DeploySummary object — stored as JSON on this row */
+  summary?: unknown;
 }): DeploymentRow {
   const db = getDb();
   const id = newDeployId();
   const now = new Date().toISOString();
+  const summaryJson =
+    input.summary != null ? JSON.stringify(input.summary) : null;
   db.prepare(
     `INSERT INTO deployments
-      (id, project_id, status, url, bytes_uploaded, duration_ms, estimated_cost_usd, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, project_id, status, url, bytes_uploaded, duration_ms, estimated_cost_usd, summary_json, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     input.projectId,
@@ -159,6 +176,7 @@ export function recordDeployment(input: {
     input.bytesUploaded,
     input.durationMs,
     input.estimatedCostUsd ?? null,
+    summaryJson,
     now,
   );
   return db.prepare("SELECT * FROM deployments WHERE id = ?").get(id) as DeploymentRow;

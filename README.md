@@ -10,7 +10,7 @@ aft deploy
 aft ui      # local workset dashboard
 ```
 
-License: **Apache-2.0** · Requires **Node 22+** (local SQLite via `node:sqlite`)
+License: **Apache-2.0** · Requires **Node 22+** ([nvm](https://github.com/nvm-sh/nvm): `nvm use` — see `.nvmrc`)
 
 ## Why open source?
 
@@ -23,7 +23,7 @@ License: **Apache-2.0** · Requires **Node 22+** (local SQLite via `node:sqlite`
 | Framework | Today | Notes |
 | --- | --- | --- |
 | Static HTML | ✅ | Just `index.html` |
-| React (Vite) | ✅ | Auto build → `dist/` |
+| React (Vite) | ✅ | Auto build → `dist/` — see `examples/vite-spa` |
 | React (CRA / Rsbuild) | ✅ | → `build/` |
 | Vue / Vite | ✅ | → `dist/` |
 | Next.js static export | ✅ | `output: 'export'` → `out/` |
@@ -43,36 +43,66 @@ aft deploy --profile work
 ```bash
 git clone https://github.com/vaibhavmule/aft.git
 cd aft
+nvm use                 # Node 22+
 npm install
 npm run build
-npm link
+npm link                # puts `aft` on your PATH
 ```
+
+npm publish / package name TBD.
 
 ## Quick start
 
 ```bash
 cd my-app
 aft init
-aft deploy          # S3 + CloudFront + workset row
+aft deploy --dry-run    # plan only — no AWS
+aft deploy              # S3 + CloudFront + workset row
 aft status
-aft ui              # http://127.0.0.1:8787
+aft ui                  # http://127.0.0.1:8787
 ```
 
-### Destroy (static resources)
+### Environment variables
+
+aft loads env the same way Vercel-ish builds do — **no Secrets Manager for v1**.
+
+| Source | Typical use |
+| --- | --- |
+| `.env` | Shared non-secrets (can commit) |
+| `.env.local` | Secrets (gitignored) |
+| `.env.production` / `.env.production.local` | Production overrides |
+| `aft.json` → `"env": { … }` | Public defaults |
+| Shell / CI `process.env` | Highest precedence |
+
+- **Static / SPA:** vars are injected into the build process (`VITE_*`, `NEXT_PUBLIC_*`, etc.).
+- **Next.js SSR:** same for OpenNext build, plus user vars on the **server Lambda**.
+- Values are never logged.
+
+### Destroy
 
 ```bash
-aft destroy --yes   # deletes CloudFront + S3 bucket; archives project locally
+aft destroy --yes   # deletes CloudFront + S3 (+ SSR stack); archives project locally
 ```
+
+Or open **aft ui** → project → **Destroy**, review inventory, type the project name to confirm.
+
+## Examples
+
+| Path | Kind |
+| --- | --- |
+| [`examples/hello`](./examples/hello) | Static HTML |
+| [`examples/vite-spa`](./examples/vite-spa) | React + Vite SPA |
+| [`examples/next-ssr`](./examples/next-ssr) | Next.js SSR (OpenNext) |
 
 ## Local workset
 
 Every successful deploy writes to **`~/.aft/aft.sqlite`**:
 
 - `proj_…` project id (stable per folder path)
-- `dep_…` deployment id
-- estimated monthly cost from upload size (rough, not your AWS bill)
+- `dep_…` deployment id + Deployment Summary
+- estimated monthly cost (rough, not your AWS bill)
 
-`aft ui` lists projects and deploy history. Localhost only — no cloud account.
+`aft ui` lists projects and deploy history. Localhost only.
 
 ## What it creates in your AWS account
 
@@ -80,28 +110,62 @@ Every successful deploy writes to **`~/.aft/aft.sqlite`**:
 
 - Private **S3** bucket (`aft-<project>-<account-id>`)
 - **CloudFront** distribution + Origin Access Control
-- SPA fallback (403/404 → `/index.html`), like Firebase rewrites
+- SPA fallback (403/404 → `/index.html`)
 - Per-project state in `.aft/state.json` (gitignored)
-
-## Cost estimates
-
-After deploy, aft prints something like:
-
-`Est. ~$0.85/mo at ~10 GB transfer (estimate, not your bill)`
-
-These are **local estimates** from site size + assumed low traffic. Real AWS Cost Explorer integration is later.
 
 **Next.js SSR (OpenNext)**
 
-- Same S3 bucket for assets + ISR cache prefix
-- **Lambda** functions: server, image optimization, revalidation
-- **Lambda Function URLs** as CloudFront origins
-- **DynamoDB** table + **SQS** FIFO queue for ISR revalidation
-- **CloudFront** routing static assets to S3 and everything else to Lambda
+- Same S3 bucket for assets + ISR cache
+- **Lambda** (server, image, revalidate) with IAM Function URLs
+- **DynamoDB** + **SQS** for ISR
+- **CloudFront** routing static → S3, rest → Lambda
+
+## Troubleshooting
+
+### CloudFront: “account must be verified”
+
+New AWS accounts often cannot create CloudFront until Support verifies them. aft checks this **before** creating storage.
+
+1. Open [AWS Support](https://console.aws.amazon.com/support/home#/)
+2. Case type **Account** → category **Account Verification**
+3. Subject / description:
+
+   `Account Verification before I can add new CloudFront resources, currently it is blocked to create`
+
+4. When the case is resolved, run `aft deploy` again.
+
+### Node version
+
+aft needs **Node 22+** (`node:sqlite`). With nvm:
+
+```bash
+nvm install   # reads .nvmrc
+nvm use
+node -v       # should be v22+ or v24+
+```
+
+### AWS profile
+
+```bash
+aws sts get-caller-identity --profile my-profile
+aft deploy --profile my-profile
+```
+
+## Demo (terminal)
+
+```bash
+cd examples/hello
+aft detect
+aft deploy --dry-run
+# aft deploy --profile <aws>   # when CloudFront is unlocked
+aft ui --no-open
+```
+
+Record a GIF/asciinema for README later — see [LAUNCH.md](./LAUNCH.md).
 
 ## Contributing
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md) and [PRODUCT.md](./PRODUCT.md).
+See [CONTRIBUTING.md](./CONTRIBUTING.md).
 
 ## License
 

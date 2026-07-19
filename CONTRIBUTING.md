@@ -6,7 +6,7 @@ Thanks for helping. aft is an **open-source** CLI: Apache-2.0.
 
 Vercel-like DX for deploying frontends into **the user's AWS account**, using their existing AWS CLI credentials.
 
-See [PRODUCT.md](./PRODUCT.md) for scope.
+**Requires Node 22+** (use [nvm](https://github.com/nvm-sh/nvm): `nvm use` with the repo `.nvmrc`).
 
 ## Dev setup
 

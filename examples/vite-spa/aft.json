@@ -1,0 +1,7 @@
+{
+  "name": "aft-vite-spa",
+  "dir": "dist",
+  "region": "us-east-1",
+  "spa": true,
+  "build": true
+}
