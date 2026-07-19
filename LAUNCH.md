@@ -21,7 +21,7 @@ aft destroy # tears down what it created
 
 Why: Amplify/Vercel-like DX without giving up the AWS account. Credentials = existing AWS CLI. Inventory stays local (`~/.aft/aft.sqlite`) so destroy is always possible.
 
-Dogfooded against Polymerize apps (executive / internal-dash / main frontend) as preview URLs before public launch.
+Dogfooded against Polymerize apps on 2026-07-19 (executive + internal-dash SSR, main Frontend static) — preview URLs verified then destroyed.
 
 Repo: https://github.com/vaibhavmule/aft
 
