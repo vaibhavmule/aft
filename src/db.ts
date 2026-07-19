@@ -176,6 +176,33 @@ export function listProjects(includeArchived = false): ProjectRow[] {
     .all() as ProjectRow[];
 }
 
+export type ProjectWithStats = ProjectRow & {
+  deploy_count: number;
+  last_deploy_at: string | null;
+  last_deploy_status: string | null;
+  last_deploy_cost: number | null;
+};
+
+/** Projects plus deploy count / latest deploy (for workset UI). */
+export function listProjectsWithStats(
+  includeArchived = false,
+): ProjectWithStats[] {
+  const db = getDb();
+  const where = includeArchived ? "" : "WHERE p.archived = 0";
+  return db
+    .prepare(
+      `SELECT p.*,
+        (SELECT COUNT(*) FROM deployments d WHERE d.project_id = p.id) AS deploy_count,
+        (SELECT d.created_at FROM deployments d WHERE d.project_id = p.id ORDER BY d.created_at DESC LIMIT 1) AS last_deploy_at,
+        (SELECT d.status FROM deployments d WHERE d.project_id = p.id ORDER BY d.created_at DESC LIMIT 1) AS last_deploy_status,
+        (SELECT d.estimated_cost_usd FROM deployments d WHERE d.project_id = p.id ORDER BY d.created_at DESC LIMIT 1) AS last_deploy_cost
+       FROM projects p
+       ${where}
+       ORDER BY p.updated_at DESC`,
+    )
+    .all() as ProjectWithStats[];
+}
+
 export function getProject(id: string): ProjectRow | undefined {
   return getDb().prepare("SELECT * FROM projects WHERE id = ?").get(id) as
     | ProjectRow

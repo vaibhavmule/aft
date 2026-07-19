@@ -10,7 +10,7 @@ import pc from "picocolors";
 import {
   getProject,
   listDeployments,
-  listProjects,
+  listProjectsWithStats,
   migrateStateIfNeeded,
 } from "../db.js";
 import { loadState } from "../config.js";
@@ -60,7 +60,28 @@ function maybeMigrateCwd() {
 async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL) {
   if (req.method === "GET" && url.pathname === "/api/projects") {
     maybeMigrateCwd();
-    return json(res, 200, { projects: listProjects(false) });
+    return json(res, 200, { projects: listProjectsWithStats(false) });
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/health") {
+    return json(res, 200, { ok: true, db: "~/.aft/aft.sqlite" });
+  }
+
+  const openMatch = url.pathname.match(/^\/api\/projects\/([^/]+)\/open$/);
+  if (req.method === "POST" && openMatch) {
+    const project = getProject(decodeURIComponent(openMatch[1]));
+    if (!project) return json(res, 404, { error: "not found" });
+    if (!existsSync(project.path)) {
+      return json(res, 404, { error: `folder missing: ${project.path}` });
+    }
+    const cmd =
+      process.platform === "darwin"
+        ? `open "${project.path}"`
+        : process.platform === "win32"
+          ? `explorer "${project.path}"`
+          : `xdg-open "${project.path}"`;
+    exec(cmd);
+    return json(res, 200, { opened: project.path });
   }
 
   const projectMatch = url.pathname.match(/^\/api\/projects\/([^/]+)$/);

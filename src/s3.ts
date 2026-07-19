@@ -112,10 +112,19 @@ export async function putBucketPolicyForOac(
   );
 }
 
+/** Skip local junk that must never land in the bucket. */
+const SKIP_NAMES = new Set([
+  ".DS_Store",
+  ".git",
+  ".aft",
+  "node_modules",
+  "aft.json",
+]);
+
 function walkFiles(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir)) {
-    if (entry === ".DS_Store" || entry === ".git") continue;
+    if (SKIP_NAMES.has(entry)) continue;
     const full = join(dir, entry);
     const st = statSync(full);
     if (st.isDirectory()) out.push(...walkFiles(full));
