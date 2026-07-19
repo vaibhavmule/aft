@@ -6,6 +6,7 @@
 - Deploy static / SPA sites to **your** AWS account (S3 + CloudFront + OAC)
 - Next.js SSR via OpenNext (Lambda Function URLs + IAM + CloudFront OAC)
 - **Immutable deploy URLs** (`/d/{depId}/`) + **`aft rollback`** (static / SPA)
+- **Named environments** (`aft deploy --env staging` → `/e/staging/`)
 - Local workset: `aft ui` + `~/.aft/aft.sqlite` (deploy history, inventory, cost estimates)
 - Per-deploy Deployment Summary (assets, functions, ISR, env count)
 - Env loading from `.env*` + optional `aft.json.env`

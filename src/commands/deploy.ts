@@ -26,14 +26,19 @@ import {
   ensureDeployPreviewRouting,
   ensureDistribution,
   invalidateDistribution,
-  setProductionOriginPath,
+  setEnvironmentOriginPath,
 } from "../cloudfront.js";
 import { assertCloudFrontCreateAccess } from "../cloudfront-preflight.js";
 import {
   deployS3Prefix,
   previewUrl,
-  productionUrl,
 } from "../deploy-urls.js";
+import {
+  DEFAULT_ENV,
+  environmentUrl,
+  isProductionEnv,
+  normalizeEnv,
+} from "../environments.js";
 import { printFriendlyError } from "../errors.js";
 import { newDeployId } from "../ids.js";
 import {
@@ -58,11 +63,19 @@ export async function deployCommand(opts: {
   dryRun?: boolean;
   build?: boolean;
   skipBuild?: boolean;
+  env?: string;
 }) {
   const started = Date.now();
   const cwd = process.cwd();
   const config = loadConfig(cwd);
   const detected = detectProject(cwd);
+  let deployEnvName: string;
+  try {
+    deployEnvName = normalizeEnv(opts.env);
+  } catch (err) {
+    printFriendlyError(err, "Invalid --env");
+    process.exit(1);
+  }
 
   const isSsr =
     detected.framework === "next-ssr" || config?.framework === "next-ssr";
@@ -82,7 +95,7 @@ export async function deployCommand(opts: {
   const project = config?.name ?? cwd.split("/").pop() ?? "app";
   aftIntro(
     project,
-    `${detected.label}${isSsr ? " · SSR" : ""}`,
+    `${detected.label}${isSsr ? " · SSR" : ""} · ${deployEnvName}`,
   );
   if (detected.note) {
     aftLog.message(pc.dim(detected.note));
@@ -102,18 +115,19 @@ export async function deployCommand(opts: {
     aftNote(
       [
         `mode     ${isSsr ? "ssr (OpenNext)" : "static"}`,
+        `env      ${deployEnvName}${isProductionEnv(deployEnvName) ? " (/ )" : ` (/e/${deployEnvName}/)`}`,
         `upload   ${dir}/`,
         isSsr
           ? "urls     production only (SSR rollback TBD)"
-          : "urls     unique /d/{depId}/ + production / (rollback: aft rollback)",
+          : "urls     unique /d/{depId}/ + env alias (rollback: aft rollback)",
         `region   ${regionHint}`,
         state?.bucket ? `bucket   ${state.bucket} (existing)` : "bucket   (will create)",
         state?.distributionId
           ? `cdn      ${state.distributionId} (existing)`
           : "cdn      (will create)",
         deployEnv.count
-          ? `env      ${deployEnv.count} var(s) would load`
-          : "env      none",
+          ? `env vars ${deployEnv.count} would load`
+          : "env vars none",
       ].join("\n"),
       "Plan",
     );
@@ -325,14 +339,23 @@ export async function deployCommand(opts: {
     }
 
     const routeSpinner = aftSpinner();
-    routeSpinner.start("Wiring unique deploy URLs…");
+    routeSpinner.start(
+      isProductionEnv(deployEnvName)
+        ? "Wiring production + preview URLs…"
+        : `Wiring ${deployEnvName} + preview URLs…`,
+    );
     try {
       await ensureDeployPreviewRouting(aws.cloudfront, {
         distributionId: dist.id,
         project,
       });
-      await setProductionOriginPath(aws.cloudfront, dist.id, s3Prefix);
-      routeSpinner.succeed("Production + preview URLs ready");
+      await setEnvironmentOriginPath(aws.cloudfront, {
+        distributionId: dist.id,
+        project,
+        env: deployEnvName,
+        deployPrefix: s3Prefix,
+      });
+      routeSpinner.succeed("Deploy URLs ready");
     } catch (err) {
       routeSpinner.fail("Could not wire deploy URLs");
       throw err;
@@ -350,7 +373,7 @@ export async function deployCommand(opts: {
       }
     }
 
-    const url = productionUrl(dist.domainName);
+    const url = environmentUrl(dist.domainName, deployEnvName);
     const immutableUrl = previewUrl(dist.domainName, deployId);
     const cost = estimateMonthlyCost(bytes);
     const durationMs = Date.now() - started;
@@ -382,11 +405,18 @@ export async function deployCommand(opts: {
       previewUrl: immutableUrl,
       s3Prefix,
       isCurrent: true,
+      environment: deployEnvName,
       bytesUploaded: bytes,
       durationMs,
       estimatedCostUsd: cost.totalUsd,
       summary,
     });
+
+    const currentByEnv = { ...(state?.currentByEnv ?? {}) };
+    if (state?.currentDeployId && !currentByEnv[DEFAULT_ENV]) {
+      currentByEnv[DEFAULT_ENV] = state.currentDeployId;
+    }
+    currentByEnv[deployEnvName] = deployId;
 
     saveState(
       {
@@ -397,7 +427,10 @@ export async function deployCommand(opts: {
         domainName: dist.domainName,
         lastDeployAt: new Date().toISOString(),
         mode: "static",
-        currentDeployId: deployId,
+        currentByEnv,
+        currentDeployId: isProductionEnv(deployEnvName)
+          ? deployId
+          : state?.currentDeployId ?? currentByEnv[DEFAULT_ENV],
       },
       cwd,
     );
@@ -407,10 +440,11 @@ export async function deployCommand(opts: {
     aftNote(
       [
         pc.bold(pc.cyan(url)),
-        `immutable  ${immutableUrl}`,
+        `env         ${deployEnvName}`,
+        `immutable   ${immutableUrl}`,
         `${cost.label}`,
         `project ${projectRow.id}  ·  deploy ${deployment.id}`,
-        "Rollback: aft rollback <deployId>",
+        `Rollback: aft rollback ${deployment.id} --env ${deployEnvName}`,
         dist.created
           ? "New CDN can take 5–15 minutes worldwide."
           : "",

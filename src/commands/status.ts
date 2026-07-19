@@ -44,6 +44,18 @@ export async function statusCommand(opts: { profile?: string }) {
     if (state.currentDeployId) {
       console.log(`  current deploy ${state.currentDeployId}`);
     }
+    if (state.currentByEnv && Object.keys(state.currentByEnv).length) {
+      console.log("  environments");
+      for (const [env, id] of Object.entries(state.currentByEnv)) {
+        const alias =
+          state.domainName && env === "production"
+            ? `https://${state.domainName}`
+            : state.domainName
+              ? `https://${state.domainName}/e/${env}/`
+              : "";
+        console.log(`    ${env.padEnd(12)} ${id}${alias ? `  ${alias}` : ""}`);
+      }
+    }
     if (state.domainName) {
       console.log(`  url            https://${state.domainName}`);
       if (state.currentDeployId) {

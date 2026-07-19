@@ -15,6 +15,8 @@ aft is an open-source CLI that deploys frontends into **your** AWS account (S3 +
 ```bash
 aft deploy
 → https://d123.cloudfront.net
+  https://d123.cloudfront.net/d/dep_…/
+aft deploy --env staging
 aft ui      # local workset
 aft destroy # tears down what it created
 ```

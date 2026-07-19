@@ -32,8 +32,10 @@ export type DeploymentRow = {
   preview_url: string | null;
   /** S3 key prefix e.g. deploys/dep_abc */
   s3_prefix: string | null;
-  /** 1 = currently serving production (/ ) */
+  /** 1 = currently serving this row's environment URL */
   is_current: number;
+  /** Named environment: production | staging | dev | … */
+  environment: string;
   bytes_uploaded: number;
   duration_ms: number;
   estimated_cost_usd: number | null;
@@ -110,6 +112,11 @@ function migrateDeploymentsSchema(db: DatabaseSync) {
       `ALTER TABLE deployments ADD COLUMN is_current INTEGER NOT NULL DEFAULT 0`,
     );
   }
+  if (!names.has("environment")) {
+    db.exec(
+      `ALTER TABLE deployments ADD COLUMN environment TEXT NOT NULL DEFAULT 'production'`,
+    );
+  }
 }
 
 export function upsertProject(input: {
@@ -176,6 +183,7 @@ export function recordDeployment(input: {
   previewUrl?: string;
   s3Prefix?: string;
   isCurrent?: boolean;
+  environment?: string;
   bytesUploaded: number;
   durationMs: number;
   estimatedCostUsd?: number;
@@ -187,18 +195,20 @@ export function recordDeployment(input: {
   const now = new Date().toISOString();
   const summaryJson =
     input.summary != null ? JSON.stringify(input.summary) : null;
+  const environment = input.environment ?? "production";
 
   if (input.isCurrent) {
     db.prepare(
-      `UPDATE deployments SET is_current = 0 WHERE project_id = ?`,
-    ).run(input.projectId);
+      `UPDATE deployments SET is_current = 0
+       WHERE project_id = ? AND IFNULL(environment, 'production') = ?`,
+    ).run(input.projectId, environment);
   }
 
   db.prepare(
     `INSERT INTO deployments
-      (id, project_id, status, url, preview_url, s3_prefix, is_current,
+      (id, project_id, status, url, preview_url, s3_prefix, is_current, environment,
        bytes_uploaded, duration_ms, estimated_cost_usd, summary_json, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     input.projectId,
@@ -207,6 +217,7 @@ export function recordDeployment(input: {
     input.previewUrl ?? null,
     input.s3Prefix ?? null,
     input.isCurrent ? 1 : 0,
+    environment,
     input.bytesUploaded,
     input.durationMs,
     input.estimatedCostUsd ?? null,
@@ -222,14 +233,20 @@ export function getDeployment(id: string): DeploymentRow | undefined {
     | undefined;
 }
 
-export function markDeploymentCurrent(projectId: string, deployId: string) {
+export function markDeploymentCurrent(
+  projectId: string,
+  deployId: string,
+  environment = "production",
+) {
   const db = getDb();
-  db.prepare(`UPDATE deployments SET is_current = 0 WHERE project_id = ?`).run(
-    projectId,
-  );
   db.prepare(
-    `UPDATE deployments SET is_current = 1 WHERE id = ? AND project_id = ?`,
-  ).run(deployId, projectId);
+    `UPDATE deployments SET is_current = 0
+     WHERE project_id = ? AND IFNULL(environment, 'production') = ?`,
+  ).run(projectId, environment);
+  db.prepare(
+    `UPDATE deployments SET is_current = 1, environment = ?
+     WHERE id = ? AND project_id = ?`,
+  ).run(environment, deployId, projectId);
 }
 
 export function listProjects(includeArchived = false): ProjectRow[] {

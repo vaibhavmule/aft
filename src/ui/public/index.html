@@ -831,6 +831,7 @@
                   <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap">
                     <span class="id">${escapeHtml(d.id)}</span>
                     ${statusPill(d.status)}
+                    <span class="pill">${escapeHtml(d.environment || "production")}</span>
                     ${d.is_current && !isArchived ? '<span class="pill live">live</span>' : ""}
                     ${idx === 0 && !d.is_current && !isArchived ? '<span class="pill">latest</span>' : ""}
                   </div>
@@ -854,7 +855,7 @@
                     d.s3_prefix &&
                     !d.is_current &&
                     d.status === "success"
-                      ? `<button type="button" class="btn" data-rollback="${escapeHtml(d.id)}">Make live</button>`
+                      ? `<button type="button" class="btn" data-rollback="${escapeHtml(d.id)}" data-env="${escapeHtml(d.environment || "production")}">Make live</button>`
                       : ""
                   }
                 </div>
@@ -988,10 +989,11 @@
         document.querySelectorAll("[data-rollback]").forEach((btn) => {
           btn.addEventListener("click", async () => {
             const deployId = btn.getAttribute("data-rollback");
+            const env = btn.getAttribute("data-env") || "production";
             if (!deployId) return;
             if (
               !confirm(
-                `Make ${deployId} the live production site?\n\nPreview URLs stay available; only / switches.`,
+                `Make ${deployId} live on ${env}?\n\nPreview URLs stay available; only the ${env} URL switches.`,
               )
             ) {
               return;
@@ -1003,10 +1005,10 @@
                 {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ deployId }),
+                  body: JSON.stringify({ deployId, env }),
                 },
               );
-              toast(`Live → ${result.deployId}`);
+              toast(`${result.env} → ${result.deployId}`);
               await loadDetail(project.id);
             } catch (err) {
               toast(err.message || "Rollback failed");

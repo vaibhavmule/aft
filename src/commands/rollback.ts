@@ -1,10 +1,15 @@
 /**
- * aft rollback — point production at a previous immutable deploy
+ * aft rollback — point an environment URL at a previous immutable deploy
  */
 import pc from "picocolors";
 import { createAwsClients } from "../aws.js";
 import { loadConfig, loadState } from "../config.js";
 import { getProjectByPath, listDeployments } from "../db.js";
+import {
+  DEFAULT_ENV,
+  environmentUrl,
+  normalizeEnv,
+} from "../environments.js";
 import { printFriendlyError } from "../errors.js";
 import { promoteDeploy } from "../promote.js";
 import {
@@ -19,13 +24,22 @@ export async function rollbackCommand(opts: {
   profile?: string;
   list?: boolean;
   invalidate?: boolean;
+  env?: string;
 }) {
   const cwd = process.cwd();
   const config = loadConfig(cwd);
   const state = loadState(cwd);
   const projectName = config?.name ?? cwd.split("/").pop() ?? "app";
 
-  aftIntro(projectName, "rollback");
+  let env: string;
+  try {
+    env = normalizeEnv(opts.env);
+  } catch (err) {
+    printFriendlyError(err, "Invalid --env");
+    process.exit(1);
+  }
+
+  aftIntro(projectName, `rollback · ${env}`);
 
   if (!state?.distributionId) {
     printFriendlyError(
@@ -50,6 +64,10 @@ export async function rollbackCommand(opts: {
   const versioned = deploys.filter(
     (d) => d.status === "success" && (d.s3_prefix || d.preview_url),
   );
+  const currentByEnv = { ...(state.currentByEnv ?? {}) };
+  if (state.currentDeployId && !currentByEnv[DEFAULT_ENV]) {
+    currentByEnv[DEFAULT_ENV] = state.currentDeployId;
+  }
 
   if (opts.list || !opts.deployId) {
     if (versioned.length === 0) {
@@ -60,11 +78,12 @@ export async function rollbackCommand(opts: {
       process.exit(opts.list ? 0 : 1);
     }
     const lines = versioned.map((d) => {
+      const dEnv = d.environment || DEFAULT_ENV;
       const current =
-        d.is_current || d.id === state.currentDeployId ? "  ← live" : "";
+        d.is_current || d.id === currentByEnv[dEnv] ? "  ← live" : "";
       const when = new Date(d.created_at).toLocaleString();
       const preview = d.preview_url ?? "";
-      return `${d.id}  ${when}${current}\n         ${preview}`;
+      return `${d.id}  [${dEnv}]  ${when}${current}\n         ${preview}`;
     });
     aftNote(lines.join("\n"), "Deploys");
     if (opts.list && !opts.deployId) {
@@ -72,17 +91,17 @@ export async function rollbackCommand(opts: {
       return;
     }
     if (!opts.deployId) {
-      aftOutro(pc.dim("Usage: aft rollback <deployId>"));
+      aftOutro(pc.dim(`Usage: aft rollback <deployId> --env ${env}`));
       process.exit(1);
     }
   }
 
   const deployId = opts.deployId!;
-  if (deployId === state.currentDeployId) {
+  if (deployId === currentByEnv[env]) {
     aftNote(
       [
-        `Production is already on ${deployId}`,
-        state.domainName ? `https://${state.domainName}` : "",
+        `${env} is already on ${deployId}`,
+        state.domainName ? environmentUrl(state.domainName, env) : "",
       ]
         .filter(Boolean)
         .join("\n"),
@@ -116,21 +135,23 @@ export async function rollbackCommand(opts: {
   }
 
   const spin = aftSpinner();
-  spin.start(`Pointing production at ${deployId}…`);
+  spin.start(`Pointing ${env} at ${deployId}…`);
   try {
     const result = await promoteDeploy({
       cf: aws.cloudfront,
       state,
       projectId,
+      projectName,
       deployId,
+      env,
       cwd,
       invalidate: opts.invalidate,
     });
-    spin.succeed("Production updated");
+    spin.succeed(`${env} updated`);
     aftNote(
       [
-        pc.bold(pc.cyan(result.productionUrl)),
-        `now serving ${result.deployId}`,
+        pc.bold(pc.cyan(result.envUrl)),
+        `env ${result.env} → ${result.deployId}`,
         result.previousDeployId ? `was ${result.previousDeployId}` : "",
         result.previewUrl ? `immutable ${result.previewUrl}` : "",
       ]

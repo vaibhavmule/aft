@@ -253,7 +253,10 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL) {
         cf: aws.cloudfront,
         state,
         projectId: project.id,
+        projectName: project.name,
         deployId,
+        env:
+          typeof body.env === "string" ? body.env : undefined,
         cwd: project.path,
       });
       return json(res, 200, { ok: true, ...result });

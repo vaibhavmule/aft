@@ -62,6 +62,11 @@ program
   .option("--skip-build", "Upload existing output folder only")
   .option("--no-invalidate", "Skip CloudFront invalidation")
   .option("--dry-run", "Show what would happen without AWS or uploading")
+  .option(
+    "-e, --env <name>",
+    "Deploy environment (production, staging, dev, …)",
+    "production",
+  )
   .action(deployCommand);
 
 program
@@ -76,6 +81,7 @@ program
   .description("Point production at a previous deploy (unique URL history)")
   .argument("[deployId]", "Deploy id (dep_…); omit to list")
   .option("-p, --profile <profile>", "AWS CLI profile")
+  .option("-e, --env <name>", "Environment to update", "production")
   .option("-l, --list", "List versioned deploys")
   .option("--no-invalidate", "Skip CloudFront invalidation")
   .action((deployId: string | undefined, opts) =>

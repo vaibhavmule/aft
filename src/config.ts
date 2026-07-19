@@ -41,6 +41,8 @@ export type AftState = {
   lambdaRoleName?: string;
   /** Currently live deploy id (production OriginPath) */
   currentDeployId?: string;
+  /** Current deploy id per named environment */
+  currentByEnv?: Record<string, string>;
 };
 
 const CONFIG_FILE = "aft.json";

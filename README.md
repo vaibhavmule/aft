@@ -6,8 +6,10 @@
 aft deploy
 → https://d123.cloudfront.net          # production (current)
   https://d123.cloudfront.net/d/dep_…/ # immutable (this deploy)
-aft rollback dep_…                     # point production at a previous deploy
-aft ui                                 # local workset dashboard
+aft deploy --env staging
+→ https://d123.cloudfront.net/e/staging/
+aft rollback dep_… --env production
+aft ui
 ```
 
 License: **Apache-2.0** · Requires **Node 22+** ([nvm](https://github.com/nvm-sh/nvm): `nvm use` — see `.nvmrc`)
@@ -57,24 +59,30 @@ npm publish / package name TBD.
 cd my-app
 aft init
 aft deploy --dry-run    # plan only — no AWS
-aft deploy              # S3 + CloudFront + unique /d/{depId}/ URL
+aft deploy              # production → https://{cf}/ + unique /d/{depId}/
+aft deploy --env staging
 aft rollback            # list versioned deploys
-aft rollback dep_…      # point production (/) at that deploy
+aft rollback dep_… --env production
 aft status
 aft ui                  # http://127.0.0.1:8787
 ```
 
-### Unique URLs + rollback (static / SPA)
+### Unique URLs, environments, rollback (static / SPA)
 
-Each static deploy uploads to an immutable S3 prefix and stays reachable forever at:
+Each deploy uploads to an immutable S3 prefix and stays reachable at:
 
 `https://{cloudfront}/d/{depId}/`
 
-Production (`https://{cloudfront}/`) points at the current prefix. Rollback flips that pointer — no rebuild, no re-upload.
+Named environments point at a current deploy (no rebuild on rollback):
+
+| Environment | URL |
+| --- | --- |
+| `production` (default) | `https://{cloudfront}/` |
+| `staging`, `dev`, … | `https://{cloudfront}/e/{env}/` |
 
 ```bash
-aft rollback            # list
-aft rollback dep_a1b2c3
+aft deploy --env staging
+aft rollback dep_a1b2c3 --env staging
 ```
 
 Or **aft ui** → deploy history → **Preview** / **Make live**.
