@@ -43,6 +43,14 @@ export type AftState = {
   currentDeployId?: string;
   /** Current deploy id per named environment */
   currentByEnv?: Record<string, string>;
+  /** S3 Origin Access Control id/name */
+  oacId?: string;
+  oacName?: string;
+  /** Lambda Function URL OAC (SSR) */
+  lambdaOacId?: string;
+  lambdaOacName?: string;
+  /** CloudFront Function names created for this project */
+  cloudFrontFunctionNames?: string[];
 };
 
 const CONFIG_FILE = "aft.json";

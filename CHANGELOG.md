@@ -7,6 +7,8 @@
 - Next.js SSR via OpenNext (Lambda Function URLs + IAM + CloudFront OAC)
 - **Immutable deploy URLs** (`/d/{depId}/`) + **`aft rollback`** (static / SPA)
 - **Named environments** (`aft deploy --env staging` → `/e/staging/`)
+- Hardened **`aft destroy`**: also removes OACs + CloudFront Functions; survives deleted S3 origins
+- **Destroy verify**: live AWS inventory before confirm + after teardown (only archives when clean)
 - Local workset: `aft ui` + `~/.aft/aft.sqlite` (deploy history, inventory, cost estimates)
 - Per-deploy Deployment Summary (assets, functions, ISR, env count)
 - Env loading from `.env*` + optional `aft.json.env`

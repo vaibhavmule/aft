@@ -40,7 +40,13 @@ import {
   normalizeEnv,
 } from "../environments.js";
 import { printFriendlyError } from "../errors.js";
+import { formatDurationMs } from "../format.js";
 import { newDeployId } from "../ids.js";
+import {
+  aftCloudFrontFunctionNames,
+  aftEnvFunctionName,
+  aftPreviewFunctionName,
+} from "../resource-names.js";
 import {
   aftIntro,
   aftLog,
@@ -431,6 +437,16 @@ export async function deployCommand(opts: {
         currentDeployId: isProductionEnv(deployEnvName)
           ? deployId
           : state?.currentDeployId ?? currentByEnv[DEFAULT_ENV],
+        oacId: dist.oacId,
+        oacName: dist.oacName,
+        cloudFrontFunctionNames: [
+          ...new Set([
+            ...(state?.cloudFrontFunctionNames ?? []),
+            ...aftCloudFrontFunctionNames(project),
+            aftPreviewFunctionName(project),
+            aftEnvFunctionName(project),
+          ]),
+        ],
       },
       cwd,
     );
@@ -442,6 +458,7 @@ export async function deployCommand(opts: {
         pc.bold(pc.cyan(url)),
         `env         ${deployEnvName}`,
         `immutable   ${immutableUrl}`,
+        `took        ${formatDurationMs(durationMs)}`,
         `${cost.label}`,
         `project ${projectRow.id}  ·  deploy ${deployment.id}`,
         `Rollback: aft rollback ${deployment.id} --env ${deployEnvName}`,

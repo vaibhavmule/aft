@@ -108,10 +108,13 @@ aft loads env the same way Vercel-ish builds do — **no Secrets Manager for v1*
 ### Destroy
 
 ```bash
-aft destroy --yes   # deletes CloudFront + S3 (+ SSR stack); archives project locally
+aft destroy          # live AWS inventory (BEFORE) — nothing deleted yet
+aft destroy --yes    # delete PRESENT resources, then re-check (AFTER must be empty)
 ```
 
-Or open **aft ui** → project → **Destroy**, review inventory, type the project name to confirm.
+Destroy only archives the local workset row when the **after** probe finds nothing left in AWS (S3, CloudFront, OACs, functions, SSR stack). If something remains, state is kept so you can retry.
+
+Or open **aft ui** → project → **Destroy**: live PRESENT list → type project name → destroy + verify.
 
 ## Examples
 

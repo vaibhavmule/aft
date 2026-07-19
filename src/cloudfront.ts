@@ -18,6 +18,9 @@ import {
   UpdateFunctionCommand,
   PublishFunctionCommand,
   DeleteDistributionCommand,
+  DeleteOriginAccessControlCommand,
+  DeleteFunctionCommand,
+  GetOriginAccessControlCommand,
   ListOriginAccessControlsCommand,
 } from "@aws-sdk/client-cloudfront";
 import type { CloudFrontClient } from "@aws-sdk/client-cloudfront";
@@ -28,6 +31,11 @@ import {
   envPathPattern,
   isProductionEnv,
 } from "./environments.js";
+import {
+  aftEnvFunctionName,
+  aftOacName,
+  aftPreviewFunctionName,
+} from "./resource-names.js";
 
 /** Reuse an existing OAC by name when possible (idempotent deploys). */
 async function findOrCreateOac(
@@ -70,7 +78,14 @@ export async function ensureDistribution(
     spa: boolean;
     existingId?: string;
   },
-): Promise<{ id: string; domainName: string; arn: string; created: boolean }> {
+): Promise<{
+  id: string;
+  domainName: string;
+  arn: string;
+  created: boolean;
+  oacId: string;
+  oacName: string;
+}> {
   if (opts.existingId) {
     const got = await cf.send(
       new GetDistributionCommand({ Id: opts.existingId }),
@@ -79,15 +94,21 @@ export async function ensureDistribution(
     if (!dist?.Id || !dist.DomainName || !dist.ARN) {
       throw new Error(`CloudFront distribution ${opts.existingId} not found`);
     }
+    const oacName = aftOacName(opts.project);
+    const oacId =
+      dist.DistributionConfig?.Origins?.Items?.[0]?.OriginAccessControlId ??
+      (await findOrCreateOac(cf, oacName));
     return {
       id: dist.Id,
       domainName: dist.DomainName,
       arn: dist.ARN,
       created: false,
+      oacId,
+      oacName,
     };
   }
 
-  const oacName = `aft-${opts.project}`.slice(0, 64);
+  const oacName = aftOacName(opts.project);
   const oacId = await findOrCreateOac(cf, oacName);
 
   // Regional S3 website endpoints are NOT used — REST origin + OAC.
@@ -178,6 +199,8 @@ export async function ensureDistribution(
     domainName: dist.DomainName,
     arn: dist.ARN,
     created: true,
+    oacId,
+    oacName,
   };
 }
 
@@ -271,10 +294,7 @@ export async function ensureEnvAliasRouting(
 ) {
   if (isProductionEnv(opts.env)) return;
 
-  const fnName = `aft-env-${opts.project}`
-    .toLowerCase()
-    .replace(/[^a-z0-9-]/g, "-")
-    .slice(0, 64);
+  const fnName = aftEnvFunctionName(opts.project);
   const functionArn = await ensureCloudFrontFunction(cf, {
     name: fnName,
     comment: "aft named-env path stripper (/e/{env})",
@@ -379,11 +399,7 @@ export async function ensureDeployPreviewRouting(
   cf: CloudFrontClient,
   opts: { distributionId: string; project: string },
 ) {
-  const fnName = `aft-preview-${opts.project}`
-    .toLowerCase()
-    .replace(/[^a-z0-9-]/g, "-")
-    .slice(0, 64);
-
+  const fnName = aftPreviewFunctionName(opts.project);
   const functionArn = await ensureCloudFrontFunction(cf, {
     name: fnName,
     comment: "aft immutable deploy preview rewriter",
@@ -562,10 +578,10 @@ export async function invalidateDistribution(
 }
 
 /**
- * Disable then delete a CloudFront distribution.
- * Disable is async — caller should poll until Deployed before delete.
+ * Prepare a distribution for deletion: disable + replace origins with a
+ * dummy host so updates succeed even if the S3 bucket is already gone.
  */
-export async function disableDistribution(
+export async function prepareDistributionForDeletion(
   cf: CloudFrontClient,
   distributionId: string,
 ) {
@@ -577,16 +593,64 @@ export async function disableDistribution(
   if (!config || !etag) {
     throw new Error(`Cannot load CloudFront config for ${distributionId}`);
   }
-  if (config.Enabled) {
-    config.Enabled = false;
-    await cf.send(
-      new UpdateDistributionCommand({
-        Id: distributionId,
-        IfMatch: etag,
-        DistributionConfig: config,
-      }),
-    );
+
+  const alreadyDisabled = config.Enabled === false;
+  config.Enabled = false;
+  // Detach from possibly-deleted S3 so UpdateDistribution succeeds.
+  config.Origins = {
+    Quantity: 1,
+    Items: [
+      {
+        Id: "dummy-origin",
+        DomainName: "example.com",
+        OriginPath: "",
+        CustomHeaders: { Quantity: 0 },
+        CustomOriginConfig: {
+          HTTPPort: 80,
+          HTTPSPort: 443,
+          OriginProtocolPolicy: "https-only",
+          OriginSslProtocols: { Quantity: 1, Items: ["TLSv1.2"] },
+          OriginReadTimeout: 30,
+          OriginKeepaliveTimeout: 5,
+        },
+        ConnectionAttempts: 3,
+        ConnectionTimeout: 10,
+      },
+    ],
+  };
+  if (config.DefaultCacheBehavior) {
+    config.DefaultCacheBehavior.TargetOriginId = "dummy-origin";
+    config.DefaultCacheBehavior.FunctionAssociations = {
+      Quantity: 0,
+      Items: [],
+    };
   }
+  if (config.CacheBehaviors?.Items) {
+    for (const b of config.CacheBehaviors.Items) {
+      b.TargetOriginId = "dummy-origin";
+      b.FunctionAssociations = { Quantity: 0, Items: [] };
+    }
+  }
+
+  if (alreadyDisabled) {
+    // Still update to clear broken S3 origins / function associations.
+  }
+
+  await cf.send(
+    new UpdateDistributionCommand({
+      Id: distributionId,
+      IfMatch: etag,
+      DistributionConfig: config,
+    }),
+  );
+}
+
+/** @deprecated use prepareDistributionForDeletion */
+export async function disableDistribution(
+  cf: CloudFrontClient,
+  distributionId: string,
+) {
+  await prepareDistributionForDeletion(cf, distributionId);
 }
 
 export async function waitDistributionDeployed(
@@ -619,4 +683,60 @@ export async function deleteDistribution(
   await cf.send(
     new DeleteDistributionCommand({ Id: distributionId, IfMatch: etag }),
   );
+}
+
+export async function deleteCloudFrontFunctionByName(
+  cf: CloudFrontClient,
+  name: string,
+): Promise<boolean> {
+  try {
+    const described = await cf.send(
+      new DescribeFunctionCommand({ Name: name, Stage: "DEVELOPMENT" }),
+    );
+    const etag = described.ETag;
+    if (!etag) return false;
+    await cf.send(new DeleteFunctionCommand({ Name: name, IfMatch: etag }));
+    return true;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/NoSuchFunctionExists|does not exist/i.test(msg)) return false;
+    throw err;
+  }
+}
+
+export async function deleteOriginAccessControlByName(
+  cf: CloudFrontClient,
+  name: string,
+): Promise<boolean> {
+  const listed = await cf.send(new ListOriginAccessControlsCommand({}));
+  const item = listed.OriginAccessControlList?.Items?.find((i) => i.Name === name);
+  if (!item?.Id) return false;
+  const got = await cf.send(
+    new GetOriginAccessControlCommand({ Id: item.Id }),
+  );
+  const etag = got.ETag;
+  if (!etag) return false;
+  await cf.send(
+    new DeleteOriginAccessControlCommand({ Id: item.Id, IfMatch: etag }),
+  );
+  return true;
+}
+
+export async function deleteOriginAccessControlById(
+  cf: CloudFrontClient,
+  id: string,
+): Promise<boolean> {
+  try {
+    const got = await cf.send(new GetOriginAccessControlCommand({ Id: id }));
+    const etag = got.ETag;
+    if (!etag) return false;
+    await cf.send(
+      new DeleteOriginAccessControlCommand({ Id: id, IfMatch: etag }),
+    );
+    return true;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/NoSuchOriginAccessControl|NotFound|404/i.test(msg)) return false;
+    throw err;
+  }
 }

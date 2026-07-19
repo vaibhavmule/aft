@@ -48,6 +48,11 @@ import {
 import { estimateStackCost } from "./cost.js";
 import type { DeployEnv } from "./env.js";
 import { mergeBuildEnv } from "./env.js";
+import { formatDurationMs } from "./format.js";
+import {
+  aftCloudFrontFunctionNames,
+  aftResourceSlug,
+} from "./resource-names.js";
 
 const CACHE_PREFIX = "_cache";
 
@@ -62,6 +67,7 @@ export async function deploySsr(opts: {
   invalidate?: boolean;
   deployEnv?: DeployEnv;
 }) {
+  const started = Date.now();
   const { cwd, project, aws } = opts;
   const deployEnv = opts.deployEnv ?? { vars: {}, sources: [], count: 0 };
 
@@ -96,10 +102,9 @@ export async function deploySsr(opts: {
   const tableName =
     opts.state?.cacheTableName ?? cacheTableName(project, aws.accountId);
   const queueName = revalidationQueueName(project);
-  const roleName = `aft-${project}-lambda`
-    .toLowerCase()
-    .replace(/[^a-z0-9-_]/g, "-")
-    .slice(0, 64);
+  const roleName =
+    opts.state?.lambdaRoleName ??
+    `aft-${aftResourceSlug(project)}-lambda`.slice(0, 64);
   const serverName =
     opts.state?.serverFunctionName ?? safeFunctionName(project, "server");
   const imageName =
@@ -371,12 +376,13 @@ export async function deploySsr(opts: {
   });
   saveDeploySummary(summary, cwd);
 
+  const durationMs = Date.now() - started;
   const deployment = recordDeployment({
     projectId: projectRow.id,
     status: "success",
     url,
     bytesUploaded: assetBytes,
-    durationMs: 0,
+    durationMs,
     estimatedCostUsd: cost.totalUsd,
     summary,
   });
@@ -400,6 +406,16 @@ export async function deploySsr(opts: {
       serverFunctionUrl: serverUrl,
       imageFunctionUrl: imageUrl,
       lambdaRoleName: roleName,
+      oacId: dist.oacId,
+      oacName: dist.oacName,
+      lambdaOacId: dist.lambdaOacId,
+      lambdaOacName: dist.lambdaOacName,
+      cloudFrontFunctionNames: [
+        ...new Set([
+          ...aftCloudFrontFunctionNames(project),
+          ...dist.cloudFrontFunctionNames,
+        ]),
+      ],
     },
     cwd,
   );
@@ -409,6 +425,7 @@ export async function deploySsr(opts: {
   aftNote(
     [
       pc.bold(pc.cyan(url)),
+      `took        ${formatDurationMs(durationMs)}`,
       cost.label,
       `project ${projectRow.id}  ·  deploy ${deployment.id}`,
       "Function URLs are private — use the CloudFront URL only.",

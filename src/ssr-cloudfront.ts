@@ -24,6 +24,11 @@ import {
   type Origin,
   type DistributionConfig,
 } from "@aws-sdk/client-cloudfront";
+import {
+  aftLambdaOacName,
+  aftOacName,
+  aftXfhFunctionName,
+} from "./resource-names.js";
 
 const CACHE_OPTIMIZED = "658327ea-f89d-4fab-a63d-7e88639e58f6";
 const CACHE_DISABLED = "4135ea2d-6df8-44a3-9df3-4b5a84be39ad";
@@ -299,15 +304,22 @@ export async function ensureSsrDistribution(
     publicBehaviors: string[];
     existingId?: string;
   },
-): Promise<{ id: string; domainName: string; arn: string; created: boolean }> {
-  const s3OacName = `aft-${opts.project}`.slice(0, 64);
-  const lambdaOacName = `aft-${opts.project}-lambda`.slice(0, 64);
+): Promise<{
+  id: string;
+  domainName: string;
+  arn: string;
+  created: boolean;
+  oacId: string;
+  oacName: string;
+  lambdaOacId: string;
+  lambdaOacName: string;
+  cloudFrontFunctionNames: string[];
+}> {
+  const s3OacName = aftOacName(opts.project);
+  const lambdaOacName = aftLambdaOacName(opts.project);
   const s3OacId = await findOrCreateOac(cf, s3OacName, "s3");
   const lambdaOacId = await findOrCreateOac(cf, lambdaOacName, "lambda");
-  const fnName = `aft-${opts.project}-xfh`
-    .toLowerCase()
-    .replace(/[^a-z0-9-_]/g, "-")
-    .slice(0, 64);
+  const fnName = aftXfhFunctionName(opts.project);
   const cfFunctionArn = await ensureForwardHostFunction(cf, fnName);
 
   const shared = {
@@ -375,6 +387,11 @@ export async function ensureSsrDistribution(
       domainName: dist.DomainName,
       arn: dist.ARN,
       created: false,
+      oacId: s3OacId,
+      oacName: s3OacName,
+      lambdaOacId,
+      lambdaOacName,
+      cloudFrontFunctionNames: [fnName],
     };
   }
 
@@ -394,5 +411,10 @@ export async function ensureSsrDistribution(
     domainName: dist.DomainName,
     arn: dist.ARN,
     created: true,
+    oacId: s3OacId,
+    oacName: s3OacName,
+    lambdaOacId,
+    lambdaOacName,
+    cloudFrontFunctionNames: [fnName],
   };
 }

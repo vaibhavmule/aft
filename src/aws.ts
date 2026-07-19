@@ -13,6 +13,7 @@ import { LambdaClient } from "@aws-sdk/client-lambda";
 import { IAMClient } from "@aws-sdk/client-iam";
 import { DynamoDBClient } from "@aws-sdk/client-dynamodb";
 import { SQSClient } from "@aws-sdk/client-sqs";
+import { CloudWatchLogsClient } from "@aws-sdk/client-cloudwatch-logs";
 
 export type AwsClients = {
   s3: S3Client;
@@ -22,6 +23,7 @@ export type AwsClients = {
   iam: IAMClient;
   dynamodb: DynamoDBClient;
   sqs: SQSClient;
+  logs: CloudWatchLogsClient;
   region: string;
   accountId: string;
   profile?: string;
@@ -73,6 +75,7 @@ export async function createAwsClients(opts: {
     iam: new IAMClient({ ...clientOpts, region: "us-east-1" }),
     dynamodb: new DynamoDBClient(clientOpts),
     sqs: new SQSClient(clientOpts),
+    logs: new CloudWatchLogsClient(clientOpts),
     region,
     accountId: identity.Account,
     profile,

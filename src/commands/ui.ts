@@ -24,6 +24,7 @@ import type { DeploySummary } from "../summary.js";
 import {
   assertDestroyableState,
   destroyProject,
+  previewDestroy,
 } from "../destroy-project.js";
 import { createAwsClients } from "../aws.js";
 import { promoteDeploy } from "../promote.js";
@@ -130,6 +131,44 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL) {
     return json(res, 200, { opened: project.path });
   }
 
+  const destroyPreviewMatch = url.pathname.match(
+    /^\/api\/projects\/([^/]+)\/destroy-preview$/,
+  );
+  if (req.method === "POST" && destroyPreviewMatch) {
+    const project = getProject(decodeURIComponent(destroyPreviewMatch[1]));
+    if (!project) return json(res, 404, { error: "not found" });
+    if (project.archived) {
+      return json(res, 400, { error: "Project already archived." });
+    }
+    if (!existsSync(project.path)) {
+      return json(res, 404, { error: `folder missing: ${project.path}` });
+    }
+    let body: Record<string, unknown> = {};
+    try {
+      body = await readJsonBody(req);
+    } catch {
+      body = {};
+    }
+    try {
+      const preview = await previewDestroy({
+        cwd: project.path,
+        profile:
+          typeof body.profile === "string" ? body.profile : undefined,
+      });
+      return json(res, 200, {
+        ok: true,
+        accountId: preview.accountId,
+        mode: preview.mode,
+        presentCount: preview.presentCount,
+        before: preview.before,
+      });
+    } catch (err) {
+      return json(res, 500, {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
   const destroyMatch = url.pathname.match(
     /^\/api\/projects\/([^/]+)\/destroy$/,
   );
@@ -186,10 +225,28 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL) {
           steps.push(msg);
         },
       });
+      if (!result.verifiedClean) {
+        return json(res, 500, {
+          ok: false,
+          error: `Destroy incomplete — ${result.remaining.length} resource(s) still in AWS. Local state kept; retry destroy.`,
+          verifiedClean: false,
+          before: result.before,
+          after: result.after,
+          remaining: result.remaining,
+          deleted: result.deleted,
+          steps,
+          accountId: result.accountId,
+        });
+      }
       return json(res, 200, {
         ok: true,
+        verifiedClean: true,
         archivedProjectId: result.archivedProjectId ?? project.id,
         mode: result.mode,
+        before: result.before,
+        after: result.after,
+        deleted: result.deleted,
+        accountId: result.accountId,
         steps,
       });
     } catch (err) {
@@ -281,14 +338,17 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL) {
       (project.framework === "next-ssr" ? "ssr" : "static");
     const bytes = deployments[0]?.bytes_uploaded ?? 0;
     const inventory = state
-      ? inventoryFromState(state)
-      : inventoryFromState({
-          mode,
-          bucket: project.bucket ?? undefined,
-          distributionId: project.distribution_id ?? undefined,
-          domainName: project.domain ?? undefined,
-          region: project.region,
-        });
+      ? inventoryFromState(state, { project: project.name })
+      : inventoryFromState(
+          {
+            mode,
+            bucket: project.bucket ?? undefined,
+            distributionId: project.distribution_id ?? undefined,
+            domainName: project.domain ?? undefined,
+            region: project.region,
+          },
+          { project: project.name },
+        );
     const cost = estimateStackCost(mode, bytes);
     // Prefer per-deploy summary; fall back to last-summary.json for older rows
     const deploySummary =

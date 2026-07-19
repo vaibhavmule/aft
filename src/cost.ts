@@ -5,6 +5,10 @@
  * and an honest “low traffic” monthly estimate. Real bills vary by region,
  * traffic, Free Tier, and idle Lambda/Dynamo.
  */
+import {
+  aftCloudFrontFunctionNames,
+  aftOacNames,
+} from "./resource-names.js";
 
 export type CostLine = {
   service: string;
@@ -138,19 +142,27 @@ export type InventoryItem = {
   detail?: string;
 };
 
-export function inventoryFromState(state: {
-  mode?: "static" | "ssr";
-  bucket?: string;
-  distributionId?: string;
-  domainName?: string;
-  region?: string;
-  serverFunctionName?: string;
-  imageFunctionName?: string;
-  revalidationFunctionName?: string;
-  cacheTableName?: string;
-  revalidationQueueUrl?: string;
-  lambdaRoleName?: string;
-}): InventoryItem[] {
+export function inventoryFromState(
+  state: {
+    mode?: "static" | "ssr";
+    bucket?: string;
+    distributionId?: string;
+    domainName?: string;
+    region?: string;
+    serverFunctionName?: string;
+    imageFunctionName?: string;
+    revalidationFunctionName?: string;
+    cacheTableName?: string;
+    revalidationQueueUrl?: string;
+    lambdaRoleName?: string;
+    oacId?: string;
+    oacName?: string;
+    lambdaOacId?: string;
+    lambdaOacName?: string;
+    cloudFrontFunctionNames?: string[];
+  },
+  opts?: { project?: string },
+): InventoryItem[] {
   const mode = state.mode ?? "static";
   const items: InventoryItem[] = [];
   if (state.bucket) {
@@ -169,6 +181,33 @@ export function inventoryFromState(state: {
       detail: state.domainName ? `https://${state.domainName}` : undefined,
     });
   }
+
+  const oacLabels = [
+    state.oacName ?? state.oacId,
+    state.lambdaOacName ?? state.lambdaOacId,
+    ...(opts?.project ? aftOacNames(opts.project) : []),
+  ].filter(Boolean) as string[];
+  for (const id of [...new Set(oacLabels)]) {
+    items.push({
+      service: "CloudFront",
+      kind: "OAC",
+      id,
+      detail: "Origin Access Control",
+    });
+  }
+
+  const fnNames = [
+    ...(state.cloudFrontFunctionNames ?? []),
+    ...(opts?.project ? aftCloudFrontFunctionNames(opts.project) : []),
+  ];
+  for (const name of [...new Set(fnNames)]) {
+    items.push({
+      service: "CloudFront",
+      kind: "Function",
+      id: name,
+    });
+  }
+
   if (mode === "ssr") {
     for (const [kind, name] of [
       ["Server function", state.serverFunctionName],
@@ -187,7 +226,9 @@ export function inventoryFromState(state: {
       });
     }
     if (state.revalidationQueueUrl) {
-      const q = state.revalidationQueueUrl.split("/").pop() ?? state.revalidationQueueUrl;
+      const q =
+        state.revalidationQueueUrl.split("/").pop() ??
+        state.revalidationQueueUrl;
       items.push({ service: "SQS", kind: "Queue", id: q });
     }
     if (state.lambdaRoleName) {

@@ -543,6 +543,17 @@
         return (bytes / (1024 * 1024)).toFixed(2) + " MB";
       }
 
+      function formatDuration(ms) {
+        const n = Number(ms);
+        if (!n || n < 0) return null;
+        if (n < 1000) return `${Math.round(n)}ms`;
+        const sec = n / 1000;
+        if (sec < 60) return `${sec < 10 ? sec.toFixed(1) : Math.round(sec)}s`;
+        const m = Math.floor(sec / 60);
+        const s = Math.round(sec % 60);
+        return s ? `${m}m ${s}s` : `${m}m`;
+      }
+
       function escapeHtml(s) {
         return String(s)
           .replace(/&/g, "&amp;")
@@ -822,7 +833,7 @@
                       : ""
                   }
                 </div>`
-                    : `<div class="deploy-summary"><p class="sum-line">No summary recorded for this deploy — redeploy to capture one.</p></div>`;
+                    : `<div class="deploy-summary"><p class="sum-line hint" style="margin:0">No summary for this deploy</p></div>`;
 
                   return `
             <div class="deploy-block">
@@ -837,6 +848,7 @@
                   </div>
                   <div class="deploy-block-meta">
                     <span>${formatBytes(d.bytes_uploaded)}</span>
+                    ${formatDuration(d.duration_ms) ? `<span>${formatDuration(d.duration_ms)}</span>` : ""}
                     <span>${money(d.estimated_cost_usd)}</span>
                     <span title="${escapeHtml(new Date(d.created_at).toLocaleString())}">${relativeTime(d.created_at)}</span>
                   </div>
@@ -889,6 +901,52 @@
           )
           .join("");
 
+        const invSection = isArchived
+          ? `
+          <p class="section-label">Last known AWS resources</p>
+          <p class="hint" style="margin:0 0 0.75rem">Destroyed — IDs below are historical only (not live in AWS).</p>
+          <table>
+            <thead>
+              <tr><th>Service</th><th>Kind</th><th>ID</th><th>Detail</th></tr>
+            </thead>
+            <tbody>${
+              invRows ||
+              `<tr><td colspan="4">No inventory recorded</td></tr>`
+            }</tbody>
+          </table>`
+          : `
+          <p class="section-label">AWS resources</p>
+          <table>
+            <thead>
+              <tr><th>Service</th><th>Kind</th><th>ID</th><th>Detail</th></tr>
+            </thead>
+            <tbody>${
+              invRows ||
+              `<tr><td colspan="4">No inventory yet — deploy from the project folder, or check .aft/state.json</td></tr>`
+            }</tbody>
+          </table>`;
+
+        const costSection = isArchived
+          ? cost
+            ? `<p class="cost-note" style="margin-top:1.25rem">When live, estimate was ${escapeHtml(cost.label)}. Not billing now.</p>`
+            : ""
+          : `
+          <p class="section-label">Estimated monthly cost</p>
+          <table>
+            <thead>
+              <tr><th>Service</th><th>Line</th><th>USD/mo</th><th>Assumption</th></tr>
+            </thead>
+            <tbody>
+              ${costRows || `<tr><td colspan="4">—</td></tr>`}
+              ${
+                cost
+                  ? `<tr><td colspan="2" class="cost-total">Total (estimate)</td><td class="num cost-total">$${Number(cost.totalUsd).toFixed(2)}</td><td></td></tr>`
+                  : ""
+              }
+            </tbody>
+          </table>
+          <p class="cost-note">${escapeHtml(cost?.disclaimer || "Estimate only — not your AWS bill.")}</p>`;
+
         app.innerHTML = `
           <button class="back" id="back" type="button">← All sites</button>
           <div class="card">
@@ -902,9 +960,16 @@
                 <div class="meta">
                   <span class="id">${project.id}</span>
                   <span>${deployments.length} deploy${deployments.length === 1 ? "" : "s"}</span>
-                  ${cost ? `<span class="cost-total">${escapeHtml(cost.label)}</span>` : ""}
+                  ${!isArchived && cost ? `<span class="cost-total">${escapeHtml(cost.label)}</span>` : ""}
                 </div>
-                <p class="path" style="margin:0.65rem 0 0">${escapeHtml(project.path)}</p>
+                ${
+                  url
+                    ? `<p class="path" style="margin:0.65rem 0 0"><a href="${escapeHtml(url)}" target="_blank" rel="noreferrer">${escapeHtml(url)}</a></p>`
+                    : isArchived
+                      ? `<p class="hint" style="margin:0.65rem 0 0">AWS stack destroyed · local history kept</p>`
+                      : ""
+                }
+                <p class="path" style="margin:0.35rem 0 0">${escapeHtml(project.path)}</p>
               </div>
               <div class="actions">
                 ${url ? `<a class="btn primary" href="${url}" target="_blank" rel="noreferrer">Open site</a>` : ""}
@@ -920,44 +985,20 @@
             </div>
           </div>
 
-          <p class="section-label">AWS resources (what aft created)</p>
-          <table>
-            <thead>
-              <tr><th>Service</th><th>Kind</th><th>ID</th><th>Detail</th></tr>
-            </thead>
-            <tbody>${
-              invRows ||
-              `<tr><td colspan="4">No inventory yet — open UI from the project folder after deploy, or check .aft/state.json</td></tr>`
-            }</tbody>
-          </table>
-
-          <p class="section-label">Estimated monthly cost (low traffic)</p>
-          <table>
-            <thead>
-              <tr><th>Service</th><th>Line</th><th>USD/mo</th><th>Assumption</th></tr>
-            </thead>
-            <tbody>
-              ${costRows || `<tr><td colspan="4">—</td></tr>`}
-              ${
-                cost
-                  ? `<tr><td colspan="2" class="cost-total">Total (estimate)</td><td class="num cost-total">$${Number(cost.totalUsd).toFixed(2)}</td><td></td></tr>`
-                  : ""
-              }
-            </tbody>
-          </table>
-          <p class="cost-note">${escapeHtml(cost?.disclaimer || "Estimate only — not your AWS bill.")}</p>
-
           <p class="section-label">Deploy history</p>
           ${historyHtml}
+
+          ${invSection}
+          ${costSection}
+
           <p class="footer-note">
             ${
               isArchived
                 ? "Archived — AWS resources were destroyed. Local deploy history is kept."
                 : mode === "ssr"
-                  ? "SSR: unique preview URLs / rollback not available yet. Destroy removes AWS resources, then archives locally."
-                  : "Each deploy has an immutable Preview URL. Make live points production (/) at that version. Destroy removes AWS resources, then archives locally."
+                  ? "SSR: unique preview URLs / rollback not available yet. Destroy removes AWS resources, then archives locally. · CLI: <code>aft destroy --yes</code>"
+                  : "Each deploy has an immutable Preview URL. Make live points that env at an older version. · CLI: <code>aft rollback &lt;deployId&gt;</code> · <code>aft destroy --yes</code>"
             }
-            · CLI: <code>aft rollback &lt;deployId&gt;</code> · <code>aft destroy --yes</code>
           </p>
           <div id="destroy-modal-root"></div>`;
 
@@ -1033,15 +1074,17 @@
           <div class="modal-backdrop" id="destroy-backdrop">
             <div class="modal" role="dialog" aria-modal="true" aria-labelledby="destroy-title">
               <h3 id="destroy-title">Destroy ${escapeHtml(project.name)}?</h3>
-              <p class="warn">This permanently deletes the AWS stack (${escapeHtml(mode)}). Local deploy history stays archived in the workset.</p>
-              <p class="hint">Resources that will be deleted:</p>
+              <p class="warn">Deletes the AWS stack (${escapeHtml(mode)}), then verifies nothing remains. Local history stays archived.</p>
+              <p class="hint">Planned from state:</p>
               <ul class="inv-list">${invHtml}</ul>
+              <p class="hint">Live in AWS (before):</p>
+              <ul class="inv-list" id="destroy-live-list"><li>Checking…</li></ul>
               <label for="destroy-confirm-name">Type <strong>${escapeHtml(project.name)}</strong> to confirm</label>
               <input type="text" id="destroy-confirm-name" autocomplete="off" spellcheck="false" placeholder="${escapeHtml(project.name)}" />
               <p class="status" id="destroy-status"></p>
               <div class="modal-actions">
                 <button type="button" id="destroy-cancel">Cancel</button>
-                <button type="button" class="danger primary" id="destroy-confirm" disabled>Destroy everything</button>
+                <button type="button" class="danger primary" id="destroy-confirm" disabled>Destroy + verify</button>
               </div>
             </div>
           </div>`;
@@ -1049,6 +1092,7 @@
         const input = document.getElementById("destroy-confirm-name");
         const confirmBtn = document.getElementById("destroy-confirm");
         const statusEl = document.getElementById("destroy-status");
+        const liveList = document.getElementById("destroy-live-list");
         const close = () => {
           root.innerHTML = "";
         };
@@ -1062,10 +1106,43 @@
 
         const syncEnabled = () => {
           confirmBtn.disabled =
-            input.value.trim() !== project.name || confirmBtn.dataset.busy === "1";
+            input.value.trim() !== project.name ||
+            confirmBtn.dataset.busy === "1" ||
+            confirmBtn.dataset.ready !== "1";
         };
         input.addEventListener("input", syncEnabled);
         input.focus();
+
+        (async () => {
+          try {
+            const preview = await api(
+              `/api/projects/${project.id}/destroy-preview`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: "{}",
+              },
+            );
+            const present = (preview.before || []).filter((c) => c.exists);
+            liveList.innerHTML =
+              present.length === 0
+                ? "<li>Nothing present — AWS already clean for this stack</li>"
+                : present
+                    .map(
+                      (c) =>
+                        `<li><strong>PRESENT</strong> ${escapeHtml(c.service)} ${escapeHtml(c.kind)} · ${escapeHtml(c.id)}</li>`,
+                    )
+                    .join("");
+            statusEl.textContent = `Account ${preview.accountId} · ${preview.presentCount} present`;
+            confirmBtn.dataset.ready = "1";
+            syncEnabled();
+          } catch (err) {
+            liveList.innerHTML = `<li class="warn">${escapeHtml(err.message || "Live check failed")}</li>`;
+            statusEl.textContent = "Could not verify live inventory — destroy blocked";
+            confirmBtn.dataset.ready = "0";
+            syncEnabled();
+          }
+        })();
 
         confirmBtn.onclick = async () => {
           if (input.value.trim() !== project.name) return;
@@ -1073,9 +1150,9 @@
           confirmBtn.disabled = true;
           input.disabled = true;
           statusEl.textContent =
-            "Destroying AWS resources… CloudFront can take several minutes.";
+            "Destroying… then re-checking AWS. CloudFront can take several minutes.";
           try {
-            await api(`/api/projects/${project.id}/destroy`, {
+            const result = await api(`/api/projects/${project.id}/destroy`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
@@ -1083,7 +1160,15 @@
                 confirmName: project.name,
               }),
             });
-            toast("Destroyed — project archived");
+            if (result.verifiedClean === false) {
+              const left = (result.remaining || [])
+                .map((r) => `${r.service} ${r.kind}: ${r.id}`)
+                .join(", ");
+              throw new Error(
+                `Still in AWS after destroy: ${left || "unknown"}. Local state kept — retry.`,
+              );
+            }
+            toast("Verified clean — nothing left to bill");
             close();
             await showProject(project.id);
           } catch (err) {
