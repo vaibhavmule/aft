@@ -1,10 +1,19 @@
-import pc from "picocolors";
-import { loadConfig, loadState } from "../config.js";
+import {
+  dbPath,
+  getProjectByPath,
+  listDeployments,
+  migrateStateIfNeeded,
+} from "../db.js";
+import { detectProject } from "../detect.js";
 import { createAwsClients } from "../aws.js";
+import { loadConfig, loadState } from "../config.js";
+import pc from "picocolors";
 
 export async function statusCommand(opts: { profile?: string }) {
-  const config = loadConfig();
-  const state = loadState();
+  const cwd = process.cwd();
+  const config = loadConfig(cwd);
+  const state = loadState(cwd);
+  const detected = detectProject(cwd);
 
   console.log(pc.bold("aft status"));
   console.log();
@@ -24,6 +33,7 @@ export async function statusCommand(opts: { profile?: string }) {
   if (state) {
     console.log("State (.aft/state.json)");
     console.log(`  mode           ${state.mode ?? "static"}`);
+    if (state.projectId) console.log(`  project id     ${state.projectId}`);
     console.log(`  bucket         ${state.bucket}`);
     console.log(`  distribution   ${state.distributionId ?? "—"}`);
     console.log(`  domain         ${state.domainName ?? "—"}`);
@@ -34,14 +44,48 @@ export async function statusCommand(opts: { profile?: string }) {
     if (state.domainName) {
       console.log(`  url            https://${state.domainName}`);
     }
+
+    // Keep workset in sync when viewing status
+    const row = migrateStateIfNeeded({
+      path: cwd,
+      name: config?.name ?? cwd.split("/").pop() ?? "app",
+      region: state.region,
+      framework: detected.framework,
+      bucket: state.bucket || undefined,
+      distributionId: state.distributionId,
+      domain: state.domainName,
+      projectId: state.projectId,
+    });
+    const deploys = listDeployments(row.id);
+    if (deploys[0]) {
+      console.log();
+      console.log("Latest workset deploy");
+      console.log(`  deploy id      ${deploys[0].id}`);
+      if (deploys[0].estimated_cost_usd != null) {
+        console.log(
+          `  est. cost      ~$${deploys[0].estimated_cost_usd.toFixed(2)}/mo`,
+        );
+      }
+    }
   } else {
-    console.log(pc.dim("No deployments yet — run aft deploy"));
+    const existing = getProjectByPath(cwd);
+    if (existing) {
+      console.log("Workset project");
+      console.log(`  id       ${existing.id}`);
+      console.log(`  domain   ${existing.domain ?? "—"}`);
+    } else {
+      console.log(pc.dim("No deployments yet — run aft deploy"));
+    }
   }
+
+  console.log();
+  console.log(`Local DB  ${dbPath()}`);
+  console.log(pc.dim("Dashboard: aft ui"));
 
   console.log();
   try {
     const aws = await createAwsClients({
-      region: config?.region,
+      region: config?.region ?? state?.region,
       profile: opts.profile,
     });
     console.log("AWS CLI identity");
@@ -50,8 +94,6 @@ export async function statusCommand(opts: { profile?: string }) {
     if (aws.profile) console.log(`  profile  ${aws.profile}`);
   } catch (err) {
     console.log(pc.yellow("AWS credentials not available"));
-    console.log(
-      pc.dim(err instanceof Error ? err.message : String(err)),
-    );
+    console.log(pc.dim(err instanceof Error ? err.message : String(err)));
   }
 }

@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>aft</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #000000;
+        --panel: #0a0a0a;
+        --panel-2: #111111;
+        --ink: #f5f5f5;
+        --muted: #888888;
+        --line: #222222;
+        --line-hover: #333333;
+        --ok: #7dcea0;
+        --fail: #e07070;
+        --warn: #c9a227;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+      }
+      header {
+        padding: 1.25rem 1.5rem;
+        border-bottom: 1px solid var(--line);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 1rem;
+        flex-wrap: wrap;
+      }
+      .brand {
+        font-size: 1.1rem;
+        font-weight: 600;
+        letter-spacing: -0.04em;
+        margin: 0;
+      }
+      .sub {
+        margin: 0.15rem 0 0;
+        color: var(--muted);
+        font-size: 0.8rem;
+      }
+      .header-right {
+        display: flex;
+        align-items: center;
+        gap: 0.65rem;
+        flex-wrap: wrap;
+      }
+      #count {
+        color: var(--muted);
+        font-size: 0.85rem;
+      }
+      #poll-hint {
+        color: var(--muted);
+        font-size: 0.75rem;
+      }
+      main {
+        padding: 1.25rem 1.5rem 3rem;
+        max-width: 880px;
+        margin: 0 auto;
+      }
+      .toolbar {
+        display: flex;
+        gap: 0.65rem;
+        align-items: center;
+        margin-bottom: 1rem;
+        flex-wrap: wrap;
+      }
+      .toolbar input[type="search"] {
+        flex: 1;
+        min-width: 180px;
+        appearance: none;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        color: var(--ink);
+        border-radius: 6px;
+        padding: 0.45rem 0.7rem;
+        font: inherit;
+        font-size: 0.85rem;
+      }
+      .toolbar input[type="search"]:focus {
+        outline: none;
+        border-color: #555;
+      }
+      .hint {
+        color: var(--muted);
+        font-size: 0.85rem;
+        margin: 0 0 1rem;
+      }
+      .empty {
+        border: 1px solid var(--line);
+        background: var(--panel);
+        border-radius: 10px;
+        padding: 2.5rem 1.5rem;
+        text-align: center;
+      }
+      .empty h2 {
+        margin: 0 0 0.5rem;
+        font-size: 1.1rem;
+        font-weight: 600;
+      }
+      .empty p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.9rem;
+      }
+      .empty code {
+        display: inline-block;
+        margin-top: 1rem;
+        padding: 0.45rem 0.75rem;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: var(--panel-2);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.85rem;
+      }
+      .card {
+        border: 1px solid var(--line);
+        background: var(--panel);
+        border-radius: 10px;
+        padding: 1rem 1.1rem;
+        margin-bottom: 0.65rem;
+        transition: border-color 0.12s, background 0.12s;
+      }
+      .card.clickable { cursor: pointer; }
+      .card.clickable:hover {
+        border-color: var(--line-hover);
+        background: var(--panel-2);
+      }
+      .card-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 1rem;
+      }
+      .card h2 {
+        margin: 0;
+        font-size: 1rem;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+        display: flex;
+        align-items: center;
+        gap: 0.45rem;
+        flex-wrap: wrap;
+      }
+      .meta {
+        margin-top: 0.55rem;
+        color: var(--muted);
+        font-size: 0.8rem;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.65rem;
+        align-items: center;
+      }
+      a {
+        color: var(--ink);
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      a:hover { opacity: 0.8; }
+      .id {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.75rem;
+        color: var(--muted);
+      }
+      .pill {
+        display: inline-block;
+        border: 1px solid var(--line);
+        color: var(--muted);
+        border-radius: 999px;
+        padding: 0.1rem 0.5rem;
+        font-size: 0.7rem;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .pill.live {
+        color: var(--ink);
+        border-color: #444;
+      }
+      .pill.ok {
+        color: var(--ok);
+        border-color: #2a4a35;
+      }
+      .pill.fail {
+        color: var(--fail);
+        border-color: #4a2a2a;
+      }
+      .pill.warn {
+        color: var(--warn);
+        border-color: #4a3f1a;
+      }
+      .actions {
+        display: flex;
+        gap: 0.4rem;
+        flex-shrink: 0;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+      }
+      button, .btn {
+        appearance: none;
+        border: 1px solid var(--line);
+        background: var(--panel-2);
+        color: var(--ink);
+        border-radius: 6px;
+        padding: 0.35rem 0.65rem;
+        font: inherit;
+        font-size: 0.8rem;
+        cursor: pointer;
+        text-decoration: none;
+      }
+      button:hover, .btn:hover {
+        border-color: var(--line-hover);
+        background: #161616;
+      }
+      button.primary, .btn.primary {
+        background: #f5f5f5;
+        color: #000;
+        border-color: #f5f5f5;
+      }
+      button.primary:hover, .btn.primary:hover {
+        background: #fff;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: default;
+      }
+      .back {
+        border: none;
+        background: transparent;
+        color: var(--muted);
+        padding: 0;
+        margin-bottom: 1rem;
+      }
+      .back:hover { color: var(--ink); border: none; background: transparent; }
+      .section-label {
+        margin: 1.25rem 0 0.5rem;
+        color: var(--muted);
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        overflow: hidden;
+        background: var(--panel);
+      }
+      th, td {
+        text-align: left;
+        padding: 0.65rem 0.8rem;
+        border-bottom: 1px solid var(--line);
+        font-size: 0.85rem;
+      }
+      th {
+        color: var(--muted);
+        font-weight: 500;
+        font-size: 0.75rem;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        background: var(--panel-2);
+      }
+      tr:last-child td { border-bottom: none; }
+      .path {
+        word-break: break-all;
+        color: var(--muted);
+        font-size: 0.8rem;
+      }
+      .footer-note {
+        margin-top: 1.5rem;
+        color: var(--muted);
+        font-size: 0.8rem;
+      }
+      .footer-note code {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 0.78rem;
+      }
+      .toast {
+        position: fixed;
+        bottom: 1.25rem;
+        left: 50%;
+        transform: translateX(-50%);
+        background: #f5f5f5;
+        color: #000;
+        padding: 0.45rem 0.85rem;
+        border-radius: 6px;
+        font-size: 0.8rem;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.2s;
+        z-index: 10;
+      }
+      .toast.show { opacity: 1; }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <p class="brand">aft</p>
+        <p class="sub">Local workset · your AWS deploys</p>
+      </div>
+      <div class="header-right">
+        <span id="poll-hint"></span>
+        <span id="count"></span>
+        <button type="button" id="refresh-btn" title="Refresh">Refresh</button>
+      </div>
+    </header>
+    <main id="app"><p class="hint">Loading…</p></main>
+    <div class="toast" id="toast"></div>
+    <script>
+      const app = document.getElementById("app");
+      const countEl = document.getElementById("count");
+      const toastEl = document.getElementById("toast");
+      const pollHint = document.getElementById("poll-hint");
+      const refreshBtn = document.getElementById("refresh-btn");
+
+      let view = "list"; // list | project
+      let currentProjectId = null;
+      let cachedProjects = [];
+      let searchQuery = "";
+      let pollTimer = null;
+      const POLL_MS = 8000;
+
+      async function api(path, opts) {
+        const res = await fetch(path, opts);
+        if (!res.ok) {
+          let msg = res.statusText;
+          try {
+            const body = await res.json();
+            if (body.error) msg = body.error;
+          } catch {
+            try {
+              msg = await res.text();
+            } catch {}
+          }
+          throw new Error(msg || `HTTP ${res.status}`);
+        }
+        return res.json();
+      }
+
+      function toast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.add("show");
+        setTimeout(() => toastEl.classList.remove("show"), 1400);
+      }
+
+      function money(n) {
+        if (n == null) return "—";
+        return `~$${Number(n).toFixed(2)}/mo`;
+      }
+
+      function formatBytes(bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+        return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+      }
+
+      function escapeHtml(s) {
+        return String(s)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;");
+      }
+
+      function relativeTime(iso) {
+        if (!iso) return "—";
+        const t = new Date(iso).getTime();
+        if (Number.isNaN(t)) return "—";
+        const sec = Math.round((Date.now() - t) / 1000);
+        if (sec < 10) return "just now";
+        if (sec < 60) return `${sec}s ago`;
+        const min = Math.round(sec / 60);
+        if (min < 60) return `${min}m ago`;
+        const hr = Math.round(min / 60);
+        if (hr < 48) return `${hr}h ago`;
+        const day = Math.round(hr / 24);
+        if (day < 30) return `${day}d ago`;
+        return new Date(iso).toLocaleDateString();
+      }
+
+      function statusPill(status) {
+        if (!status) return "";
+        const s = String(status).toLowerCase();
+        let cls = "warn";
+        if (s === "success" || s === "ok" || s === "deployed" || s === "live")
+          cls = "ok";
+        else if (s === "failed" || s === "error" || s === "fail") cls = "fail";
+        return `<span class="pill ${cls}">${escapeHtml(status)}</span>`;
+      }
+
+      function copyText(text) {
+        navigator.clipboard.writeText(text).then(
+          () => toast("Copied"),
+          () => toast("Copy failed"),
+        );
+      }
+
+      function stopPoll() {
+        if (pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+        }
+        pollHint.textContent = "";
+      }
+
+      function startListPoll() {
+        stopPoll();
+        pollHint.textContent = "auto-refresh on";
+        pollTimer = setInterval(() => {
+          if (view === "list") loadList({ silent: true });
+        }, POLL_MS);
+      }
+
+      function matchesSearch(p, q) {
+        if (!q) return true;
+        const hay = [
+          p.name,
+          p.id,
+          p.domain,
+          p.path,
+          p.framework,
+          p.region,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
+        return hay.includes(q);
+      }
+
+      function renderList(projects) {
+        cachedProjects = projects;
+        const filtered = projects.filter((p) => matchesSearch(p, searchQuery));
+
+        countEl.textContent =
+          projects.length === 0
+            ? ""
+            : `${projects.length} site${projects.length === 1 ? "" : "s"}`;
+
+        if (!projects.length) {
+          app.innerHTML = `
+            <div class="empty">
+              <h2>No sites yet</h2>
+              <p>From any project folder, deploy to your AWS account:</p>
+              <code>aft deploy</code>
+              <p style="margin-top:1rem">This page refreshes automatically.</p>
+            </div>`;
+          return;
+        }
+
+        if (!filtered.length) {
+          app.innerHTML = `
+            <div class="toolbar">
+              <input type="search" id="search" placeholder="Filter sites…" value="${escapeHtml(searchQuery)}" />
+            </div>
+            <div class="empty">
+              <h2>No matches</h2>
+              <p>Nothing matches “${escapeHtml(searchQuery)}”.</p>
+            </div>`;
+          wireSearch();
+          return;
+        }
+
+        app.innerHTML = `
+          <div class="toolbar">
+            <input type="search" id="search" placeholder="Filter by name, id, domain…" value="${escapeHtml(searchQuery)}" />
+          </div>
+          <p class="hint">Click a site for history. Deploy from the CLI — this UI only reads your local workset.</p>
+          ${filtered
+            .map((p) => {
+              const url = p.domain ? `https://${p.domain}` : null;
+              const count = Number(p.deploy_count) || 0;
+              const countLabel =
+                count === 0
+                  ? "No deploys yet"
+                  : `${count} deploy${count === 1 ? "" : "s"}`;
+              const lastLine = p.last_deploy_at
+                ? `${relativeTime(p.last_deploy_at)} · ${money(p.last_deploy_cost)}`
+                : "No deploys recorded yet";
+              return `
+            <div class="card clickable" data-id="${p.id}">
+              <div class="card-top">
+                <div>
+                  <h2>${escapeHtml(p.name)}
+                    ${p.archived ? '<span class="pill">archived</span>' : url ? '<span class="pill live">live</span>' : ""}
+                    ${statusPill(p.last_deploy_status)}
+                  </h2>
+                  <div class="meta">
+                    <span class="id">${p.id}</span>
+                    <span>${escapeHtml(p.framework || "static")}</span>
+                    <span>${escapeHtml(p.region)}</span>
+                    <span>${countLabel}</span>
+                  </div>
+                  <div class="meta" style="margin-top:0.35rem">${escapeHtml(lastLine)}</div>
+                </div>
+                <div class="actions">
+                  ${
+                    url
+                      ? `<a class="btn primary" href="${url}" target="_blank" rel="noreferrer" data-stop>Open</a>
+                         <button type="button" data-copy-url="${escapeHtml(url)}" data-stop>Copy URL</button>`
+                      : ""
+                  }
+                  <button type="button" data-history="${p.id}" data-stop>History</button>
+                  <button type="button" data-copy="${p.id}" data-stop>Copy ID</button>
+                </div>
+              </div>
+            </div>`;
+            })
+            .join("")}
+          <p class="footer-note">
+            To tear down AWS resources: <code>aft destroy</code>
+            · <a href="https://github.com/vaibhavmule/aft#commands" target="_blank" rel="noreferrer">docs</a>
+          </p>`;
+
+        wireSearch();
+        wireListActions();
+      }
+
+      function wireSearch() {
+        const input = document.getElementById("search");
+        if (!input) return;
+        input.addEventListener("input", () => {
+          searchQuery = input.value.trim().toLowerCase();
+          renderList(cachedProjects);
+          const again = document.getElementById("search");
+          if (again) {
+            again.focus();
+            const len = again.value.length;
+            again.setSelectionRange(len, len);
+          }
+        });
+      }
+
+      function wireListActions() {
+        app.querySelectorAll(".card.clickable").forEach((el) => {
+          el.addEventListener("click", (e) => {
+            if (e.target.closest("[data-stop]")) return;
+            showProject(el.getAttribute("data-id"));
+          });
+        });
+        app.querySelectorAll("[data-history]").forEach((btn) => {
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            showProject(btn.getAttribute("data-history"));
+          });
+        });
+        app.querySelectorAll("[data-copy]").forEach((btn) => {
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            copyText(btn.getAttribute("data-copy"));
+          });
+        });
+        app.querySelectorAll("[data-copy-url]").forEach((btn) => {
+          btn.addEventListener("click", (e) => {
+            e.stopPropagation();
+            copyText(btn.getAttribute("data-copy-url"));
+          });
+        });
+      }
+
+      async function showProject(id) {
+        view = "project";
+        currentProjectId = id;
+        stopPoll();
+        countEl.textContent = "";
+
+        let data;
+        try {
+          data = await api(`/api/projects/${id}`);
+        } catch (err) {
+          app.innerHTML = `
+            <button class="back" id="back" type="button">← All sites</button>
+            <div class="empty">
+              <h2>Couldn’t load site</h2>
+              <p>${escapeHtml(err.message)}</p>
+            </div>`;
+          document.getElementById("back").onclick = () => loadList();
+          return;
+        }
+
+        const { project, deployments } = data;
+        const url = project.domain ? `https://${project.domain}` : null;
+        const latest = deployments[0];
+        const rows = deployments
+          .map(
+            (d) => `
+          <tr>
+            <td class="id">${d.id}</td>
+            <td>${statusPill(d.status)}</td>
+            <td>${formatBytes(d.bytes_uploaded)}</td>
+            <td>${money(d.estimated_cost_usd)}</td>
+            <td title="${escapeHtml(new Date(d.created_at).toLocaleString())}">${relativeTime(d.created_at)}</td>
+            <td>${d.url ? `<a href="${d.url}" target="_blank" rel="noreferrer">Open</a>` : "—"}</td>
+          </tr>`,
+          )
+          .join("");
+
+        app.innerHTML = `
+          <button class="back" id="back" type="button">← All sites</button>
+          <div class="card">
+            <div class="card-top">
+              <div>
+                <h2>${escapeHtml(project.name)}
+                  ${url ? '<span class="pill live">live</span>' : ""}
+                  ${latest ? statusPill(latest.status) : ""}
+                </h2>
+                <div class="meta">
+                  <span class="id">${project.id}</span>
+                  <span>${deployments.length} deploy${deployments.length === 1 ? "" : "s"}</span>
+                  ${latest ? `<span>Est. ${money(latest.estimated_cost_usd)}</span>` : ""}
+                </div>
+                <p class="path" style="margin:0.65rem 0 0">${escapeHtml(project.path)}</p>
+              </div>
+              <div class="actions">
+                ${url ? `<a class="btn primary" href="${url}" target="_blank" rel="noreferrer">Open site</a>` : ""}
+                ${url ? `<button type="button" id="copy-url">Copy URL</button>` : ""}
+                <button type="button" id="open-folder">Open folder</button>
+                <button type="button" id="copy-proj">Copy ID</button>
+              </div>
+            </div>
+          </div>
+          <p class="section-label">Deploy history</p>
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th><th>Status</th><th>Size</th><th>Est. cost</th><th>When</th><th></th>
+              </tr>
+            </thead>
+            <tbody>${rows || `<tr><td colspan="6">No deployments yet</td></tr>`}</tbody>
+          </table>
+          <p class="footer-note">
+            Destroy this stack from the project folder: <code>aft destroy</code>
+            (not available from the UI — intentional).
+          </p>`;
+
+        document.getElementById("back").onclick = () => loadList();
+        document.getElementById("copy-proj").onclick = () =>
+          copyText(project.id);
+        const copyUrlBtn = document.getElementById("copy-url");
+        if (copyUrlBtn && url) {
+          copyUrlBtn.onclick = () => copyText(url);
+        }
+        document.getElementById("open-folder").onclick = async () => {
+          try {
+            await api(`/api/projects/${project.id}/open`, { method: "POST" });
+            toast("Opening folder");
+          } catch (err) {
+            toast(err.message || "Open failed");
+          }
+        };
+      }
+
+      async function loadList(opts = {}) {
+        view = "list";
+        currentProjectId = null;
+        startListPoll();
+        try {
+          const { projects } = await api("/api/projects");
+          renderList(projects);
+        } catch (err) {
+          if (opts.silent && cachedProjects.length) return;
+          countEl.textContent = "";
+          app.innerHTML = `
+            <div class="empty">
+              <h2>Couldn’t load workset</h2>
+              <p>${escapeHtml(err.message)}</p>
+              <p style="margin-top:1rem">Is <code>aft ui</code> still running? Data lives in <code>~/.aft/aft.sqlite</code>.</p>
+              <p style="margin-top:0.75rem"><button type="button" id="retry">Try again</button></p>
+            </div>`;
+          document.getElementById("retry").onclick = () => loadList();
+        }
+      }
+
+      refreshBtn.addEventListener("click", async () => {
+        refreshBtn.disabled = true;
+        try {
+          if (view === "project" && currentProjectId) {
+            await showProject(currentProjectId);
+          } else {
+            await loadList();
+          }
+          toast("Refreshed");
+        } finally {
+          refreshBtn.disabled = false;
+        }
+      });
+
+      loadList().catch((err) => {
+        app.innerHTML = `<div class="empty"><h2>Couldn’t load workset</h2><p>${escapeHtml(err.message)}</p></div>`;
+      });
+    </script>
+  </body>
+</html>
