@@ -831,16 +831,32 @@
                   <div style="display:flex;align-items:center;gap:0.45rem;flex-wrap:wrap">
                     <span class="id">${escapeHtml(d.id)}</span>
                     ${statusPill(d.status)}
-                    ${idx === 0 && !isArchived ? '<span class="pill live">latest</span>' : ""}
+                    ${d.is_current && !isArchived ? '<span class="pill live">live</span>' : ""}
+                    ${idx === 0 && !d.is_current && !isArchived ? '<span class="pill">latest</span>' : ""}
                   </div>
                   <div class="deploy-block-meta">
                     <span>${formatBytes(d.bytes_uploaded)}</span>
                     <span>${money(d.estimated_cost_usd)}</span>
                     <span title="${escapeHtml(new Date(d.created_at).toLocaleString())}">${relativeTime(d.created_at)}</span>
                   </div>
+                  ${
+                    d.preview_url && !isArchived
+                      ? `<div class="deploy-block-meta"><a href="${escapeHtml(d.preview_url)}" target="_blank" rel="noreferrer" class="path">${escapeHtml(d.preview_url)}</a></div>`
+                      : ""
+                  }
                 </div>
                 <div class="actions">
-                  ${d.url && !isArchived ? `<a class="btn" href="${escapeHtml(d.url)}" target="_blank" rel="noreferrer">Open</a>` : ""}
+                  ${d.preview_url && !isArchived ? `<a class="btn" href="${escapeHtml(d.preview_url)}" target="_blank" rel="noreferrer">Preview</a>` : ""}
+                  ${d.url && !isArchived && d.is_current ? `<a class="btn" href="${escapeHtml(d.url)}" target="_blank" rel="noreferrer">Open live</a>` : ""}
+                  ${
+                    !isArchived &&
+                    mode !== "ssr" &&
+                    d.s3_prefix &&
+                    !d.is_current &&
+                    d.status === "success"
+                      ? `<button type="button" class="btn" data-rollback="${escapeHtml(d.id)}">Make live</button>`
+                      : ""
+                  }
                 </div>
               </div>
               ${summaryBody}
@@ -936,9 +952,11 @@
             ${
               isArchived
                 ? "Archived — AWS resources were destroyed. Local deploy history is kept."
-                : "Destroy removes AWS resources permanently, then archives this project locally (history kept)."
+                : mode === "ssr"
+                  ? "SSR: unique preview URLs / rollback not available yet. Destroy removes AWS resources, then archives locally."
+                  : "Each deploy has an immutable Preview URL. Make live points production (/) at that version. Destroy removes AWS resources, then archives locally."
             }
-            · CLI: <code>aft destroy --yes</code>
+            · CLI: <code>aft rollback &lt;deployId&gt;</code> · <code>aft destroy --yes</code>
           </p>
           <div id="destroy-modal-root"></div>`;
 
@@ -966,6 +984,36 @@
               mode: mode || "static",
             });
         }
+
+        document.querySelectorAll("[data-rollback]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const deployId = btn.getAttribute("data-rollback");
+            if (!deployId) return;
+            if (
+              !confirm(
+                `Make ${deployId} the live production site?\n\nPreview URLs stay available; only / switches.`,
+              )
+            ) {
+              return;
+            }
+            btn.disabled = true;
+            try {
+              const result = await api(
+                `/api/projects/${project.id}/rollback`,
+                {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ deployId }),
+                },
+              );
+              toast(`Live → ${result.deployId}`);
+              await loadDetail(project.id);
+            } catch (err) {
+              toast(err.message || "Rollback failed");
+              btn.disabled = false;
+            }
+          });
+        });
       }
 
       function openDestroyModal({ project, inventory, mode }) {

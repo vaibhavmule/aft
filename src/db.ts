@@ -28,6 +28,12 @@ export type DeploymentRow = {
   project_id: string;
   status: string;
   url: string | null;
+  /** Immutable preview URL for this deploy (https://…/d/{id}/) */
+  preview_url: string | null;
+  /** S3 key prefix e.g. deploys/dep_abc */
+  s3_prefix: string | null;
+  /** 1 = currently serving production (/ ) */
+  is_current: number;
   bytes_uploaded: number;
   duration_ms: number;
   estimated_cost_usd: number | null;
@@ -89,8 +95,20 @@ function migrateDeploymentsSchema(db: DatabaseSync) {
   const cols = db
     .prepare(`PRAGMA table_info(deployments)`)
     .all() as { name: string }[];
-  if (!cols.some((c) => c.name === "summary_json")) {
+  const names = new Set(cols.map((c) => c.name));
+  if (!names.has("summary_json")) {
     db.exec(`ALTER TABLE deployments ADD COLUMN summary_json TEXT`);
+  }
+  if (!names.has("preview_url")) {
+    db.exec(`ALTER TABLE deployments ADD COLUMN preview_url TEXT`);
+  }
+  if (!names.has("s3_prefix")) {
+    db.exec(`ALTER TABLE deployments ADD COLUMN s3_prefix TEXT`);
+  }
+  if (!names.has("is_current")) {
+    db.exec(
+      `ALTER TABLE deployments ADD COLUMN is_current INTEGER NOT NULL DEFAULT 0`,
+    );
   }
 }
 
@@ -151,8 +169,13 @@ export function upsertProject(input: {
 
 export function recordDeployment(input: {
   projectId: string;
+  /** Optional fixed id (for upload-before-record); otherwise generated */
+  id?: string;
   status: string;
   url?: string;
+  previewUrl?: string;
+  s3Prefix?: string;
+  isCurrent?: boolean;
   bytesUploaded: number;
   durationMs: number;
   estimatedCostUsd?: number;
@@ -160,19 +183,30 @@ export function recordDeployment(input: {
   summary?: unknown;
 }): DeploymentRow {
   const db = getDb();
-  const id = newDeployId();
+  const id = input.id ?? newDeployId();
   const now = new Date().toISOString();
   const summaryJson =
     input.summary != null ? JSON.stringify(input.summary) : null;
+
+  if (input.isCurrent) {
+    db.prepare(
+      `UPDATE deployments SET is_current = 0 WHERE project_id = ?`,
+    ).run(input.projectId);
+  }
+
   db.prepare(
     `INSERT INTO deployments
-      (id, project_id, status, url, bytes_uploaded, duration_ms, estimated_cost_usd, summary_json, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, project_id, status, url, preview_url, s3_prefix, is_current,
+       bytes_uploaded, duration_ms, estimated_cost_usd, summary_json, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     id,
     input.projectId,
     input.status,
     input.url ?? null,
+    input.previewUrl ?? null,
+    input.s3Prefix ?? null,
+    input.isCurrent ? 1 : 0,
     input.bytesUploaded,
     input.durationMs,
     input.estimatedCostUsd ?? null,
@@ -180,6 +214,22 @@ export function recordDeployment(input: {
     now,
   );
   return db.prepare("SELECT * FROM deployments WHERE id = ?").get(id) as DeploymentRow;
+}
+
+export function getDeployment(id: string): DeploymentRow | undefined {
+  return getDb().prepare("SELECT * FROM deployments WHERE id = ?").get(id) as
+    | DeploymentRow
+    | undefined;
+}
+
+export function markDeploymentCurrent(projectId: string, deployId: string) {
+  const db = getDb();
+  db.prepare(`UPDATE deployments SET is_current = 0 WHERE project_id = ?`).run(
+    projectId,
+  );
+  db.prepare(
+    `UPDATE deployments SET is_current = 1 WHERE id = ? AND project_id = ?`,
+  ).run(deployId, projectId);
 }
 
 export function listProjects(includeArchived = false): ProjectRow[] {

@@ -25,6 +25,8 @@ import {
   assertDestroyableState,
   destroyProject,
 } from "../destroy-project.js";
+import { createAwsClients } from "../aws.js";
+import { promoteDeploy } from "../promote.js";
 import type { DeploymentRow } from "../db.js";
 
 function parseDeploySummary(row: DeploymentRow): DeploySummary | null {
@@ -194,6 +196,70 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL) {
       return json(res, 500, {
         error: err instanceof Error ? err.message : String(err),
         steps,
+      });
+    }
+  }
+
+  const rollbackMatch = url.pathname.match(
+    /^\/api\/projects\/([^/]+)\/rollback$/,
+  );
+  if (req.method === "POST" && rollbackMatch) {
+    const project = getProject(decodeURIComponent(rollbackMatch[1]));
+    if (!project) return json(res, 404, { error: "not found" });
+    if (project.archived) {
+      return json(res, 400, {
+        error: "Project archived — AWS stack was destroyed.",
+      });
+    }
+    if (!existsSync(project.path)) {
+      return json(res, 404, { error: `folder missing: ${project.path}` });
+    }
+
+    let body: Record<string, unknown>;
+    try {
+      body = await readJsonBody(req);
+    } catch (err) {
+      return json(res, 400, {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+
+    const deployId =
+      typeof body.deployId === "string" ? body.deployId.trim() : "";
+    if (!deployId) {
+      return json(res, 400, { error: "deployId is required" });
+    }
+
+    const state = loadState(project.path);
+    if (!state?.distributionId) {
+      return json(res, 400, {
+        error: "No .aft/state.json for this project — redeploy first.",
+      });
+    }
+    if (state.mode === "ssr") {
+      return json(res, 400, {
+        error:
+          "Rollback is not supported for Next.js SSR yet (static / SPA only).",
+      });
+    }
+
+    try {
+      const aws = await createAwsClients({
+        region: state.region,
+        profile:
+          typeof body.profile === "string" ? body.profile : undefined,
+      });
+      const result = await promoteDeploy({
+        cf: aws.cloudfront,
+        state,
+        projectId: project.id,
+        deployId,
+        cwd: project.path,
+      });
+      return json(res, 200, { ok: true, ...result });
+    } catch (err) {
+      return json(res, 500, {
+        error: err instanceof Error ? err.message : String(err),
       });
     }
   }

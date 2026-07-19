@@ -39,6 +39,8 @@ export type AftState = {
   imageFunctionUrl?: string;
   /** IAM execution role name for SSR Lambdas */
   lambdaRoleName?: string;
+  /** Currently live deploy id (production OriginPath) */
+  currentDeployId?: string;
 };
 
 const CONFIG_FILE = "aft.json";

@@ -23,11 +23,19 @@ import {
   deleteBucket,
 } from "../s3.js";
 import {
+  ensureDeployPreviewRouting,
   ensureDistribution,
   invalidateDistribution,
+  setProductionOriginPath,
 } from "../cloudfront.js";
 import { assertCloudFrontCreateAccess } from "../cloudfront-preflight.js";
+import {
+  deployS3Prefix,
+  previewUrl,
+  productionUrl,
+} from "../deploy-urls.js";
 import { printFriendlyError } from "../errors.js";
+import { newDeployId } from "../ids.js";
 import {
   aftIntro,
   aftLog,
@@ -95,6 +103,9 @@ export async function deployCommand(opts: {
       [
         `mode     ${isSsr ? "ssr (OpenNext)" : "static"}`,
         `upload   ${dir}/`,
+        isSsr
+          ? "urls     production only (SSR rollback TBD)"
+          : "urls     unique /d/{depId}/ + production / (rollback: aft rollback)",
         `region   ${regionHint}`,
         state?.bucket ? `bucket   ${state.bucket} (existing)` : "bucket   (will create)",
         state?.distributionId
@@ -221,8 +232,10 @@ export async function deployCommand(opts: {
 
   const region = aws.region;
   const bucket = state?.bucket ?? bucketName(project, aws.accountId);
+  const deployId = newDeployId();
+  const s3Prefix = deployS3Prefix(deployId);
 
-  aftLog.step(`Uploading from ${dir}/`);
+  aftLog.step(`Uploading from ${dir}/ → ${s3Prefix}/`);
 
   /** True only if we created the bucket in this run (safe to roll back). */
   let createdBucketThisRun = false;
@@ -288,13 +301,19 @@ export async function deployCommand(opts: {
     }
 
     const uploadSpinner = aftSpinner();
-    uploadSpinner.start("Uploading files…");
+    uploadSpinner.start(`Uploading files (${deployId})…`);
     let uploaded: number;
     let bytes: number;
     try {
-      const sync = await syncDirectory(aws.s3, bucket, absDir, (msg) => {
-        uploadSpinner.message(msg);
-      });
+      const sync = await syncDirectory(
+        aws.s3,
+        bucket,
+        absDir,
+        (msg) => {
+          uploadSpinner.message(msg);
+        },
+        { keyPrefix: s3Prefix, immutableDeployId: deployId },
+      );
       uploaded = sync.uploaded;
       bytes = sync.bytes;
       uploadSpinner.succeed(
@@ -302,6 +321,20 @@ export async function deployCommand(opts: {
       );
     } catch (err) {
       uploadSpinner.fail("Upload failed");
+      throw err;
+    }
+
+    const routeSpinner = aftSpinner();
+    routeSpinner.start("Wiring unique deploy URLs…");
+    try {
+      await ensureDeployPreviewRouting(aws.cloudfront, {
+        distributionId: dist.id,
+        project,
+      });
+      await setProductionOriginPath(aws.cloudfront, dist.id, s3Prefix);
+      routeSpinner.succeed("Production + preview URLs ready");
+    } catch (err) {
+      routeSpinner.fail("Could not wire deploy URLs");
       throw err;
     }
 
@@ -317,7 +350,8 @@ export async function deployCommand(opts: {
       }
     }
 
-    const url = `https://${dist.domainName}`;
+    const url = productionUrl(dist.domainName);
+    const immutableUrl = previewUrl(dist.domainName, deployId);
     const cost = estimateMonthlyCost(bytes);
     const durationMs = Date.now() - started;
 
@@ -342,8 +376,12 @@ export async function deployCommand(opts: {
 
     const deployment = recordDeployment({
       projectId: projectRow.id,
+      id: deployId,
       status: "success",
       url,
+      previewUrl: immutableUrl,
+      s3Prefix,
+      isCurrent: true,
       bytesUploaded: bytes,
       durationMs,
       estimatedCostUsd: cost.totalUsd,
@@ -359,6 +397,7 @@ export async function deployCommand(opts: {
         domainName: dist.domainName,
         lastDeployAt: new Date().toISOString(),
         mode: "static",
+        currentDeployId: deployId,
       },
       cwd,
     );
@@ -368,8 +407,10 @@ export async function deployCommand(opts: {
     aftNote(
       [
         pc.bold(pc.cyan(url)),
+        `immutable  ${immutableUrl}`,
         `${cost.label}`,
         `project ${projectRow.id}  ·  deploy ${deployment.id}`,
+        "Rollback: aft rollback <deployId>",
         dist.created
           ? "New CDN can take 5–15 minutes worldwide."
           : "",

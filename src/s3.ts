@@ -16,10 +16,11 @@ import {
   DeleteBucketCommand,
   DeleteBucketPolicyCommand,
 } from "@aws-sdk/client-s3";
-import { createReadStream, readdirSync, statSync } from "node:fs";
+import { createReadStream, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative, extname } from "node:path";
 import { lookup } from "mime-types";
 import type { S3Client } from "@aws-sdk/client-s3";
+import { rewriteHtmlForImmutableDeploy } from "./deploy-urls.js";
 
 /** Stable, globally unique-ish bucket name within S3's 63-char limit. */
 export function bucketName(project: string, accountId: string) {
@@ -180,6 +181,8 @@ export async function syncDirectory(
     openNextAssets?: boolean;
     /** Skip Cache-Control (e.g. ISR cache seed — not public CDN content) */
     noCacheControl?: boolean;
+    /** Rewrite HTML for /d/{depId}/ immutable preview URLs */
+    immutableDeployId?: string;
   },
 ) {
   const files = walkFiles(localDir);
@@ -192,14 +195,30 @@ export async function syncDirectory(
   for (const file of files) {
     const rel = relative(localDir, file).split("\\").join("/");
     const key = `${prefix}${rel}`;
-    const size = statSync(file).size;
-    bytes += size;
     onProgress?.(`upload ${key}`);
+
+    const isHtml =
+      Boolean(opts?.immutableDeployId) &&
+      (rel.endsWith(".html") || rel.endsWith(".htm"));
+    let body: ReturnType<typeof createReadStream> | Buffer = createReadStream(
+      file,
+    );
+    let size = statSync(file).size;
+    if (isHtml && opts?.immutableDeployId) {
+      const rewritten = rewriteHtmlForImmutableDeploy(
+        readFileSync(file, "utf8"),
+        opts.immutableDeployId,
+      );
+      body = Buffer.from(rewritten, "utf8");
+      size = body.length;
+    }
+    bytes += size;
+
     await s3.send(
       new PutObjectCommand({
         Bucket: bucket,
         Key: key,
-        Body: createReadStream(file),
+        Body: body,
         ContentType: contentTypeFor(file),
         ...(opts?.noCacheControl
           ? {}

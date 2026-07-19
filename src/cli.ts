@@ -14,6 +14,7 @@ import { deployCommand } from "./commands/deploy.js";
 import { destroyCommand } from "./commands/destroy.js";
 import { detectCommand } from "./commands/detect.js";
 import { initCommand } from "./commands/init.js";
+import { rollbackCommand } from "./commands/rollback.js";
 import { statusCommand } from "./commands/status.js";
 import { uiCommand } from "./commands/ui.js";
 
@@ -69,6 +70,17 @@ program
   .option("-p, --profile <profile>", "AWS CLI profile")
   .option("-y, --yes", "Confirm destruction")
   .action(destroyCommand);
+
+program
+  .command("rollback")
+  .description("Point production at a previous deploy (unique URL history)")
+  .argument("[deployId]", "Deploy id (dep_…); omit to list")
+  .option("-p, --profile <profile>", "AWS CLI profile")
+  .option("-l, --list", "List versioned deploys")
+  .option("--no-invalidate", "Skip CloudFront invalidation")
+  .action((deployId: string | undefined, opts) =>
+    rollbackCommand({ ...opts, deployId }),
+  );
 
 program
   .command("status")

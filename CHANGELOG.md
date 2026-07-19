@@ -5,6 +5,7 @@
 ### Added
 - Deploy static / SPA sites to **your** AWS account (S3 + CloudFront + OAC)
 - Next.js SSR via OpenNext (Lambda Function URLs + IAM + CloudFront OAC)
+- **Immutable deploy URLs** (`/d/{depId}/`) + **`aft rollback`** (static / SPA)
 - Local workset: `aft ui` + `~/.aft/aft.sqlite` (deploy history, inventory, cost estimates)
 - Per-deploy Deployment Summary (assets, functions, ISR, env count)
 - Env loading from `.env*` + optional `aft.json.env`
@@ -15,5 +16,6 @@
 
 ### Notes
 - Requires **Node 22+** (nvm: `nvm use` — see `.nvmrc`)
+- Unique URLs + rollback are static / SPA only (SSR later)
 - Custom domains deferred
 - npm package name / publish TBD

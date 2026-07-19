@@ -41,8 +41,16 @@ export async function statusCommand(opts: { profile?: string }) {
       console.log(`  server lambda  ${state.serverFunctionName}`);
     }
     console.log(`  last deploy    ${state.lastDeployAt ?? "—"}`);
+    if (state.currentDeployId) {
+      console.log(`  current deploy ${state.currentDeployId}`);
+    }
     if (state.domainName) {
       console.log(`  url            https://${state.domainName}`);
+      if (state.currentDeployId) {
+        console.log(
+          `  immutable      https://${state.domainName}/d/${state.currentDeployId}/`,
+        );
+      }
     }
 
     // Keep workset in sync when viewing status
@@ -61,10 +69,17 @@ export async function statusCommand(opts: { profile?: string }) {
       console.log();
       console.log("Latest workset deploy");
       console.log(`  deploy id      ${deploys[0].id}`);
+      if (deploys[0].preview_url) {
+        console.log(`  preview        ${deploys[0].preview_url}`);
+      }
       if (deploys[0].estimated_cost_usd != null) {
         console.log(
           `  est. cost      ~$${deploys[0].estimated_cost_usd.toFixed(2)}/mo`,
         );
+      }
+      const versioned = deploys.filter((d) => d.s3_prefix).length;
+      if (versioned > 1) {
+        console.log(pc.dim(`  rollback       aft rollback <deployId> (${versioned} versions)`));
       }
     }
   } else {

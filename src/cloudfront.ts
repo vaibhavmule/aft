@@ -10,13 +10,18 @@ import {
   CreateDistributionCommand,
   CreateInvalidationCommand,
   CreateOriginAccessControlCommand,
+  CreateFunctionCommand,
+  DescribeFunctionCommand,
   GetDistributionCommand,
   GetDistributionConfigCommand,
   UpdateDistributionCommand,
+  UpdateFunctionCommand,
+  PublishFunctionCommand,
   DeleteDistributionCommand,
   ListOriginAccessControlsCommand,
 } from "@aws-sdk/client-cloudfront";
 import type { CloudFrontClient } from "@aws-sdk/client-cloudfront";
+import { DEPLOY_PREVIEW_FUNCTION_CODE } from "./deploy-urls.js";
 
 /** Reuse an existing OAC by name when possible (idempotent deploys). */
 async function findOrCreateOac(
@@ -85,6 +90,19 @@ export async function ensureDistribution(
       ? `${opts.bucket}.s3.amazonaws.com`
       : `${opts.bucket}.s3.${opts.region}.amazonaws.com`;
 
+  // Two origins, same bucket:
+  // - s3-origin: production (/) via OriginPath /deploys/{current}
+  // - s3-origin-raw: immutable /d/{depId}/* (no OriginPath; CF Function rewrites)
+  const s3OriginBase = {
+    DomainName: originDomain,
+    OriginAccessControlId: oacId,
+    // API still requires S3OriginConfig even when using OAC;
+    // OriginAccessIdentity must be empty string.
+    S3OriginConfig: {
+      OriginAccessIdentity: "",
+    },
+  };
+
   const created = await cf.send(
     new CreateDistributionCommand({
       DistributionConfig: {
@@ -93,17 +111,15 @@ export async function ensureDistribution(
         Enabled: true,
         DefaultRootObject: "index.html",
         Origins: {
-          Quantity: 1,
+          Quantity: 2,
           Items: [
             {
               Id: "s3-origin",
-              DomainName: originDomain,
-              OriginAccessControlId: oacId,
-              // API still requires S3OriginConfig even when using OAC;
-              // OriginAccessIdentity must be empty string.
-              S3OriginConfig: {
-                OriginAccessIdentity: "",
-              },
+              ...s3OriginBase,
+            },
+            {
+              Id: "s3-origin-raw",
+              ...s3OriginBase,
             },
           ],
         },
@@ -157,6 +173,209 @@ export async function ensureDistribution(
     arn: dist.ARN,
     created: true,
   };
+}
+
+/**
+ * Point production (/) at an immutable deploy prefix via S3 OriginPath.
+ * OriginPath must start with / and must not end with /.
+ */
+export async function setProductionOriginPath(
+  cf: CloudFrontClient,
+  distributionId: string,
+  deployPrefix: string,
+) {
+  const originPath = `/${deployPrefix.replace(/^\/+|\/+$/g, "")}`;
+  const got = await cf.send(
+    new GetDistributionConfigCommand({ Id: distributionId }),
+  );
+  const config = got.DistributionConfig;
+  const etag = got.ETag;
+  if (!config?.Origins?.Items?.length || !etag) {
+    throw new Error(`Cannot load CloudFront config for ${distributionId}`);
+  }
+
+  const origin = config.Origins.Items.find((o) => o.Id === "s3-origin")
+    ?? config.Origins.Items[0];
+  if (!origin) throw new Error("No S3 origin on distribution");
+  origin.OriginPath = originPath;
+
+  await cf.send(
+    new UpdateDistributionCommand({
+      Id: distributionId,
+      IfMatch: etag,
+      DistributionConfig: config,
+    }),
+  );
+}
+
+/**
+ * Ensure raw S3 origin + /d/* behavior + CloudFront Function for immutable
+ * deploy preview URLs. Safe to call on every deploy (idempotent).
+ */
+export async function ensureDeployPreviewRouting(
+  cf: CloudFrontClient,
+  opts: { distributionId: string; project: string },
+) {
+  const fnName = `aft-preview-${opts.project}`
+    .toLowerCase()
+    .replace(/[^a-z0-9-]/g, "-")
+    .slice(0, 64);
+
+  const functionArn = await ensurePreviewFunction(cf, fnName);
+
+  const got = await cf.send(
+    new GetDistributionConfigCommand({ Id: opts.distributionId }),
+  );
+  const config = got.DistributionConfig;
+  const etag = got.ETag;
+  if (!config?.Origins?.Items || !etag) {
+    throw new Error(`Cannot load CloudFront config for ${opts.distributionId}`);
+  }
+
+  let dirty = false;
+
+  const hasRaw = config.Origins.Items.some((o) => o.Id === "s3-origin-raw");
+  if (!hasRaw) {
+    const template =
+      config.Origins.Items.find((o) => o.Id === "s3-origin") ??
+      config.Origins.Items[0];
+    if (!template?.DomainName) {
+      throw new Error("No S3 origin to clone for preview routing");
+    }
+    config.Origins.Items.push({
+      Id: "s3-origin-raw",
+      DomainName: template.DomainName,
+      OriginAccessControlId: template.OriginAccessControlId,
+      OriginPath: "",
+      S3OriginConfig: { OriginAccessIdentity: "" },
+    });
+    config.Origins.Quantity = config.Origins.Items.length;
+    dirty = true;
+  }
+
+  const behaviors = config.CacheBehaviors?.Items ?? [];
+  const previewIdx = behaviors.findIndex((b) => b.PathPattern === "d/*");
+  if (previewIdx === -1) {
+    behaviors.unshift({
+      PathPattern: "d/*",
+      TargetOriginId: "s3-origin-raw",
+      ViewerProtocolPolicy: "redirect-to-https",
+      AllowedMethods: {
+        Quantity: 2,
+        Items: ["GET", "HEAD"],
+        CachedMethods: { Quantity: 2, Items: ["GET", "HEAD"] },
+      },
+      Compress: true,
+      CachePolicyId: "658327ea-f89d-4fab-a63d-7e88639e58f6",
+      OriginRequestPolicyId: "88a5eaf4-2fd4-4709-b370-b4c650ea3fcf",
+      FunctionAssociations: {
+        Quantity: 1,
+        Items: [
+          {
+            FunctionARN: functionArn,
+            EventType: "viewer-request",
+          },
+        ],
+      },
+    });
+    config.CacheBehaviors = {
+      Quantity: behaviors.length,
+      Items: behaviors,
+    };
+    dirty = true;
+  } else {
+    const b = behaviors[previewIdx];
+    if (b && b.TargetOriginId !== "s3-origin-raw") {
+      b.TargetOriginId = "s3-origin-raw";
+      dirty = true;
+    }
+    const assoc = b?.FunctionAssociations?.Items?.[0];
+    if (b && assoc?.FunctionARN !== functionArn) {
+      b.FunctionAssociations = {
+        Quantity: 1,
+        Items: [
+          {
+            FunctionARN: functionArn,
+            EventType: "viewer-request",
+          },
+        ],
+      };
+      dirty = true;
+    }
+  }
+
+  if (!dirty) return;
+
+  await cf.send(
+    new UpdateDistributionCommand({
+      Id: opts.distributionId,
+      IfMatch: etag,
+      DistributionConfig: config,
+    }),
+  );
+}
+
+function isMissingFunction(err: unknown) {
+  const name = (err as { name?: string }).name ?? "";
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    name === "NoSuchFunctionExists" ||
+    /NoSuchFunctionExists|does not exist/i.test(msg)
+  );
+}
+
+async function ensurePreviewFunction(
+  cf: CloudFrontClient,
+  name: string,
+): Promise<string> {
+  const code = Buffer.from(DEPLOY_PREVIEW_FUNCTION_CODE, "utf8");
+  const fnConfig = {
+    Comment: "aft immutable deploy preview rewriter",
+    Runtime: "cloudfront-js-2.0" as const,
+  };
+
+  try {
+    const described = await cf.send(
+      new DescribeFunctionCommand({ Name: name, Stage: "DEVELOPMENT" }),
+    );
+    const etag = described.ETag;
+    if (!etag) throw new Error(`Missing ETag for function ${name}`);
+    await cf.send(
+      new UpdateFunctionCommand({
+        Name: name,
+        IfMatch: etag,
+        FunctionConfig: fnConfig,
+        FunctionCode: code,
+      }),
+    );
+  } catch (err) {
+    if (!isMissingFunction(err)) throw err;
+    await cf.send(
+      new CreateFunctionCommand({
+        Name: name,
+        FunctionConfig: fnConfig,
+        FunctionCode: code,
+      }),
+    );
+  }
+
+  const ready = await cf.send(
+    new DescribeFunctionCommand({ Name: name, Stage: "DEVELOPMENT" }),
+  );
+  const pubEtag = ready.ETag;
+  if (!pubEtag) throw new Error(`Missing ETag publishing function ${name}`);
+  const published = await cf.send(
+    new PublishFunctionCommand({ Name: name, IfMatch: pubEtag }),
+  );
+  const arn = published.FunctionSummary?.FunctionMetadata?.FunctionARN;
+  if (arn) return arn;
+
+  const live = await cf.send(
+    new DescribeFunctionCommand({ Name: name, Stage: "LIVE" }),
+  );
+  const liveArn = live.FunctionSummary?.FunctionMetadata?.FunctionARN;
+  if (!liveArn) throw new Error(`No ARN for CloudFront Function ${name}`);
+  return liveArn;
 }
 
 /** Bust CDN cache after upload so users see the new version. */
