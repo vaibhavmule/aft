@@ -33,6 +33,20 @@ export function bucketName(project: string, accountId: string) {
   return `aft-${safe}-${accountId}`.slice(0, 63);
 }
 
+/** True only for "bucket doesn't exist" — never for throttling/network/permission errors. */
+function isBucketNotFoundError(err: unknown): boolean {
+  const e = err as {
+    name?: string;
+    message?: string;
+    $metadata?: { httpStatusCode?: number };
+  };
+  if (e?.$metadata?.httpStatusCode === 404) return true;
+  const name = (e?.name ?? "").toLowerCase();
+  if (name.includes("notfound")) return true;
+  const message = (e?.message ?? "").toLowerCase();
+  return message.includes("notfound") || message.includes("not found");
+}
+
 /**
  * Create the bucket if missing. Always enforces Block Public Access.
  * @returns true if the bucket was newly created
@@ -45,8 +59,9 @@ export async function ensureBucket(
   try {
     await s3.send(new HeadBucketCommand({ Bucket: bucket }));
     return false;
-  } catch {
-    // Does not exist (or no access) — try create below.
+  } catch (err) {
+    if (!isBucketNotFoundError(err)) throw err;
+    // Does not exist — try create below.
   }
 
   // us-east-1 is the only region that omits LocationConstraint.

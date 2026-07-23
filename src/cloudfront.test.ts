@@ -4,11 +4,19 @@ import type { CloudFrontClient } from "@aws-sdk/client-cloudfront";
 import {
   deleteCloudFrontFunctionByName,
   deleteOriginAccessControlById,
+  ensureDeployPreviewRouting,
+  ensureDistribution,
+  ensureEnvAliasRouting,
   invalidateDistribution,
   prepareDistributionForDeletion,
+  setEnvironmentOriginPath,
   setProductionOriginPath,
 } from "./cloudfront.js";
-import { mockAwsClient, MockNotFoundError } from "./test-utils/mock-aws.js";
+import {
+  mockAwsClient,
+  MockNotFoundError,
+  sequenceHandlers,
+} from "./test-utils/mock-aws.js";
 
 function distConfig(originPath = "/deploys/old") {
   return {
@@ -138,6 +146,351 @@ describe("deleteOriginAccessControlById (mock)", () => {
     }) as unknown as CloudFrontClient;
 
     assert.equal(await deleteOriginAccessControlById(cf, "missing"), false);
+  });
+});
+
+describe("ensureDistribution (mock)", () => {
+  it("creates a new distribution with a fresh OAC when no existingId", async () => {
+    let createdConfig: Record<string, unknown> | undefined;
+    const cf = mockAwsClient({
+      ListOriginAccessControlsCommand: async () => ({
+        OriginAccessControlList: { Items: [] },
+      }),
+      CreateOriginAccessControlCommand: async () => ({
+        OriginAccessControl: { Id: "NEWOAC1" },
+      }),
+      CreateDistributionCommand: async (cmd) => {
+        createdConfig = (
+          cmd as { input?: { DistributionConfig?: Record<string, unknown> } }
+        ).input?.DistributionConfig;
+        return {
+          Distribution: {
+            Id: "E1",
+            DomainName: "d1.cloudfront.net",
+            ARN: "arn:aws:cloudfront::1:distribution/E1",
+          },
+        };
+      },
+    }) as unknown as CloudFrontClient;
+
+    const result = await ensureDistribution(cf, {
+      bucket: "aft-demo-1",
+      region: "us-east-1",
+      project: "demo",
+      spa: true,
+    });
+
+    assert.equal(result.created, true);
+    assert.equal(result.oacId, "NEWOAC1");
+    const items = (createdConfig?.Origins as { Items?: { Id: string }[] })?.Items;
+    assert.deepEqual(
+      items?.map((i) => i.Id),
+      ["s3-origin", "s3-origin-raw"],
+    );
+    assert.ok(createdConfig?.CustomErrorResponses);
+  });
+
+  it("reuses OAC id embedded in an existing distribution's config", async () => {
+    const cf = mockAwsClient({
+      GetDistributionCommand: async () => ({
+        Distribution: {
+          Id: "E1",
+          DomainName: "d1.cloudfront.net",
+          ARN: "arn:aws:cloudfront::1:distribution/E1",
+          DistributionConfig: {
+            Origins: {
+              Items: [{ OriginAccessControlId: "EXISTING-OAC" }],
+            },
+          },
+        },
+      }),
+    }) as unknown as CloudFrontClient;
+
+    const result = await ensureDistribution(cf, {
+      bucket: "aft-demo-1",
+      region: "us-east-1",
+      project: "demo",
+      spa: true,
+      existingId: "E1",
+    });
+
+    assert.equal(result.created, false);
+    assert.equal(result.oacId, "EXISTING-OAC");
+  });
+});
+
+function cloudFrontFunctionMock(arn: string, createFromMissing = false) {
+  return {
+    DescribeFunctionCommand: createFromMissing
+      ? sequenceHandlers(
+          async () => {
+            throw new Error("NoSuchFunctionExists");
+          },
+          async () => ({ ETag: "FN-ETAG-2" }),
+        )
+      : async () => ({ ETag: "FN-ETAG" }),
+    CreateFunctionCommand: async () => ({}),
+    UpdateFunctionCommand: async () => ({}),
+    PublishFunctionCommand: async () => ({
+      FunctionSummary: { FunctionMetadata: { FunctionARN: arn } },
+    }),
+  };
+}
+
+describe("ensureEnvAliasRouting (mock)", () => {
+  const envFnArn = "arn:aws:cloudfront::1:function/aft-env-demo";
+
+  it("adds the env origin + behavior + function on first call", async () => {
+    let updated: Record<string, unknown> | undefined;
+    const cf = mockAwsClient({
+      ...cloudFrontFunctionMock(envFnArn, true),
+      GetDistributionConfigCommand: async () => ({
+        ETag: "ETAG1",
+        DistributionConfig: {
+          Origins: {
+            Quantity: 1,
+            Items: [
+              {
+                Id: "s3-origin",
+                DomainName: "bucket.s3.amazonaws.com",
+                OriginAccessControlId: "OAC1",
+              },
+            ],
+          },
+        },
+      }),
+      UpdateDistributionCommand: async (cmd) => {
+        updated = (
+          cmd as { input?: { DistributionConfig?: Record<string, unknown> } }
+        ).input?.DistributionConfig;
+        return {};
+      },
+    }) as unknown as CloudFrontClient;
+
+    await ensureEnvAliasRouting(cf, {
+      distributionId: "E1",
+      project: "demo",
+      env: "staging",
+    });
+
+    const origins = (updated?.Origins as { Items?: { Id: string }[] })?.Items;
+    assert.ok(origins?.some((o) => o.Id === "s3-origin-env-staging"));
+    const behaviors = (updated?.CacheBehaviors as { Items?: { PathPattern: string; TargetOriginId: string }[] })?.Items;
+    const behavior = behaviors?.find((b) => b.PathPattern === "e/staging*");
+    assert.equal(behavior?.TargetOriginId, "s3-origin-env-staging");
+  });
+
+  it("is a no-op when already fully wired (idempotent)", async () => {
+    let updateCalls = 0;
+    const cf = mockAwsClient({
+      ...cloudFrontFunctionMock(envFnArn),
+      GetDistributionConfigCommand: async () => ({
+        ETag: "ETAG1",
+        DistributionConfig: {
+          Origins: {
+            Quantity: 2,
+            Items: [
+              {
+                Id: "s3-origin",
+                DomainName: "bucket.s3.amazonaws.com",
+                OriginAccessControlId: "OAC1",
+              },
+              {
+                Id: "s3-origin-env-staging",
+                DomainName: "bucket.s3.amazonaws.com",
+                OriginAccessControlId: "OAC1",
+                OriginPath: "",
+              },
+            ],
+          },
+          CacheBehaviors: {
+            Quantity: 1,
+            Items: [
+              {
+                PathPattern: "e/staging*",
+                TargetOriginId: "s3-origin-env-staging",
+                FunctionAssociations: {
+                  Quantity: 1,
+                  Items: [{ FunctionARN: envFnArn, EventType: "viewer-request" }],
+                },
+              },
+            ],
+          },
+        },
+      }),
+      UpdateDistributionCommand: async () => {
+        updateCalls += 1;
+        return {};
+      },
+    }) as unknown as CloudFrontClient;
+
+    await ensureEnvAliasRouting(cf, {
+      distributionId: "E1",
+      project: "demo",
+      env: "staging",
+    });
+
+    assert.equal(updateCalls, 0);
+  });
+});
+
+describe("ensureDeployPreviewRouting (mock)", () => {
+  const previewFnArn = "arn:aws:cloudfront::1:function/aft-preview-demo";
+
+  it("adds the s3-origin-raw origin + d/* behavior on first call", async () => {
+    let updated: Record<string, unknown> | undefined;
+    const cf = mockAwsClient({
+      ...cloudFrontFunctionMock(previewFnArn, true),
+      GetDistributionConfigCommand: async () => ({
+        ETag: "ETAG1",
+        DistributionConfig: {
+          Origins: {
+            Quantity: 1,
+            Items: [
+              {
+                Id: "s3-origin",
+                DomainName: "bucket.s3.amazonaws.com",
+                OriginAccessControlId: "OAC1",
+              },
+            ],
+          },
+        },
+      }),
+      UpdateDistributionCommand: async (cmd) => {
+        updated = (
+          cmd as { input?: { DistributionConfig?: Record<string, unknown> } }
+        ).input?.DistributionConfig;
+        return {};
+      },
+    }) as unknown as CloudFrontClient;
+
+    await ensureDeployPreviewRouting(cf, { distributionId: "E1", project: "demo" });
+
+    const origins = (updated?.Origins as { Items?: { Id: string }[] })?.Items;
+    assert.ok(origins?.some((o) => o.Id === "s3-origin-raw"));
+    const behaviors = (updated?.CacheBehaviors as { Items?: { PathPattern: string; TargetOriginId: string }[] })?.Items;
+    const behavior = behaviors?.find((b) => b.PathPattern === "d/*");
+    assert.equal(behavior?.TargetOriginId, "s3-origin-raw");
+  });
+
+  it("is a no-op when already fully wired (idempotent)", async () => {
+    let updateCalls = 0;
+    const cf = mockAwsClient({
+      ...cloudFrontFunctionMock(previewFnArn),
+      GetDistributionConfigCommand: async () => ({
+        ETag: "ETAG1",
+        DistributionConfig: {
+          Origins: {
+            Quantity: 2,
+            Items: [
+              {
+                Id: "s3-origin",
+                DomainName: "bucket.s3.amazonaws.com",
+                OriginAccessControlId: "OAC1",
+              },
+              {
+                Id: "s3-origin-raw",
+                DomainName: "bucket.s3.amazonaws.com",
+                OriginAccessControlId: "OAC1",
+                OriginPath: "",
+              },
+            ],
+          },
+          CacheBehaviors: {
+            Quantity: 1,
+            Items: [
+              {
+                PathPattern: "d/*",
+                TargetOriginId: "s3-origin-raw",
+                FunctionAssociations: {
+                  Quantity: 1,
+                  Items: [{ FunctionARN: previewFnArn, EventType: "viewer-request" }],
+                },
+              },
+            ],
+          },
+        },
+      }),
+      UpdateDistributionCommand: async () => {
+        updateCalls += 1;
+        return {};
+      },
+    }) as unknown as CloudFrontClient;
+
+    await ensureDeployPreviewRouting(cf, { distributionId: "E1", project: "demo" });
+
+    assert.equal(updateCalls, 0);
+  });
+});
+
+describe("setEnvironmentOriginPath non-production env (mock)", () => {
+  it("wires env alias routing then sets OriginPath on the env origin", async () => {
+    const envFnArn = "arn:aws:cloudfront::1:function/aft-env-demo";
+    const config = () => ({
+      ETag: "ETAG1",
+      DistributionConfig: {
+        Origins: {
+          Quantity: 2,
+          Items: [
+            {
+              Id: "s3-origin",
+              DomainName: "bucket.s3.amazonaws.com",
+              OriginAccessControlId: "OAC1",
+            },
+            {
+              Id: "s3-origin-env-staging",
+              DomainName: "bucket.s3.amazonaws.com",
+              OriginAccessControlId: "OAC1",
+              OriginPath: "/deploys/old",
+            },
+          ],
+        },
+        CacheBehaviors: {
+          Quantity: 1,
+          Items: [
+            {
+              PathPattern: "e/staging*",
+              TargetOriginId: "s3-origin-env-staging",
+              FunctionAssociations: {
+                Quantity: 1,
+                Items: [{ FunctionARN: envFnArn, EventType: "viewer-request" }],
+              },
+            },
+          ],
+        },
+      },
+    });
+
+    let updateCalls = 0;
+    let finalOriginPath: string | undefined;
+    const cf = mockAwsClient({
+      ...cloudFrontFunctionMock(envFnArn),
+      GetDistributionConfigCommand: async () => config(),
+      UpdateDistributionCommand: async (cmd) => {
+        updateCalls += 1;
+        const items = (
+          cmd as {
+            input?: {
+              DistributionConfig?: { Origins?: { Items?: { Id: string; OriginPath?: string }[] } };
+            };
+          }
+        ).input?.DistributionConfig?.Origins?.Items;
+        finalOriginPath = items?.find((i) => i.Id === "s3-origin-env-staging")?.OriginPath;
+        return {};
+      },
+    }) as unknown as CloudFrontClient;
+
+    await setEnvironmentOriginPath(cf, {
+      distributionId: "E1",
+      project: "demo",
+      env: "staging",
+      deployPrefix: "deploys/dep_new",
+    });
+
+    // ensureEnvAliasRouting is idempotent here (already wired) — only the
+    // OriginPath update should trigger UpdateDistributionCommand.
+    assert.equal(updateCalls, 1);
+    assert.equal(finalOriginPath, "/deploys/dep_new");
   });
 });
 

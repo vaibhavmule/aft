@@ -25,13 +25,20 @@ describe("deploy-urls", () => {
     const html = `<!doctype html><html><head><title>x</title></head><body>
 <script src="/assets/app.js"></script>
 <link href="/assets/app.css" rel="stylesheet">
+<img src="/logo.png" srcset="/logo.png 1x, /logo@2x.png 2x">
 <a href="https://example.com">ext</a>
+<a href="/page2.html">next page</a>
 </body></html>`;
     const out = rewriteHtmlForImmutableDeploy(html, "dep_abc123");
     assert.match(out, /<base href="\/d\/dep_abc123\/">/);
     assert.match(out, /src="assets\/app\.js"/);
     assert.match(out, /href="assets\/app\.css"/);
+    assert.match(out, /src="logo\.png"/);
+    assert.match(out, /srcset="logo\.png 1x, logo@2x\.png 2x"/);
     assert.match(out, /href="https:\/\/example\.com"/);
+    // Navigation links must stay root-absolute — they always point at
+    // production, never get trapped under this deploy's preview base.
+    assert.match(out, /<a href="\/page2\.html">/);
   });
 
   it("exports a CloudFront Function that maps /d/dep_* paths", () => {

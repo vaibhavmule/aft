@@ -65,6 +65,13 @@ export function deployErrorHints(message: string): string[] {
     ];
   }
 
+  if (m.includes("precondition") || m.includes("ifmatch")) {
+    return [
+      "Another aft deploy/rollback may be updating this CloudFront distribution at the same time.",
+      "Wait a moment and retry.",
+    ];
+  }
+
   return [];
 }
 

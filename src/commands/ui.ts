@@ -3,9 +3,9 @@
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFileSync, existsSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { exec } from "node:child_process";
+import { execFile } from "node:child_process";
 import pc from "picocolors";
 import {
   getProject,
@@ -121,13 +121,13 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL) {
     if (!existsSync(project.path)) {
       return json(res, 404, { error: `folder missing: ${project.path}` });
     }
-    const cmd =
+    const [openCmd, openArgs] =
       process.platform === "darwin"
-        ? `open "${project.path}"`
+        ? ["open", [project.path]]
         : process.platform === "win32"
-          ? `explorer "${project.path}"`
-          : `xdg-open "${project.path}"`;
-    exec(cmd);
+          ? ["explorer", [project.path]]
+          : ["xdg-open", [project.path]];
+    execFile(openCmd, openArgs);
     return json(res, 200, { opened: project.path });
   }
 
@@ -368,8 +368,18 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL) {
   return json(res, 404, { error: "not found" });
 }
 
-function serveStatic(res: ServerResponse, filePath: string) {
-  if (!existsSync(filePath)) {
+/** Explicit containment check — never serve a path that resolves outside root. */
+export function isWithinRoot(root: string, filePath: string): boolean {
+  const resolvedRoot = resolve(root);
+  const resolvedFile = resolve(filePath);
+  return (
+    resolvedFile === resolvedRoot ||
+    resolvedFile.startsWith(resolvedRoot + sep)
+  );
+}
+
+function serveStatic(res: ServerResponse, root: string, filePath: string) {
+  if (!isWithinRoot(root, filePath) || !existsSync(filePath)) {
     res.writeHead(404);
     res.end("Not found");
     return;
@@ -385,13 +395,13 @@ function serveStatic(res: ServerResponse, filePath: string) {
 }
 
 function openBrowser(url: string) {
-  const cmd =
+  const [cmd, args] =
     process.platform === "darwin"
-      ? `open "${url}"`
+      ? ["open", [url]]
       : process.platform === "win32"
-        ? `start "" "${url}"`
-        : `xdg-open "${url}"`;
-  exec(cmd);
+        ? ["cmd", ["/c", "start", "", url]]
+        : ["xdg-open", [url]];
+  execFile(cmd, args);
 }
 
 export async function uiCommand(opts: { port?: string; noOpen?: boolean }) {
@@ -406,10 +416,10 @@ export async function uiCommand(opts: { port?: string; noOpen?: boolean }) {
         return;
       }
       if (url.pathname === "/" || url.pathname === "/index.html") {
-        serveStatic(res, join(root, "index.html"));
+        serveStatic(res, root, join(root, "index.html"));
         return;
       }
-      serveStatic(res, join(root, url.pathname.replace(/^\//, "")));
+      serveStatic(res, root, join(root, url.pathname.replace(/^\//, "")));
     } catch (err) {
       json(res, 500, {
         error: err instanceof Error ? err.message : String(err),

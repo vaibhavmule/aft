@@ -76,14 +76,23 @@ export async function ensureLambdaRole(
         Resource: [`arn:aws:s3:::${opts.bucket}`],
       },
       {
-        Sid: "OpenNextS3Objects",
+        // Read is bucket-wide: OpenNext's image optimizer + server function
+        // fetch any static asset by path.
+        Sid: "OpenNextS3Read",
         Effect: "Allow",
-        Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"],
+        Action: ["s3:GetObject"],
+        Resource: [`arn:aws:s3:::${opts.bucket}/*`],
+      },
+      {
+        // Writes/deletes are scoped to the ISR cache namespace only — the
+        // server function must never be able to overwrite or delete the
+        // site's own static assets or another deploy's immutable prefix.
+        Sid: "OpenNextS3CacheWrite",
+        Effect: "Allow",
+        Action: ["s3:PutObject", "s3:DeleteObject"],
         Resource: [
           `arn:aws:s3:::${opts.bucket}/_cache/*`,
           `arn:aws:s3:::${opts.bucket}/_aft/*`,
-          // OpenNext image optimizer / asset reads
-          `arn:aws:s3:::${opts.bucket}/*`,
         ],
       },
       {

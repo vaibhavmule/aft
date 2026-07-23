@@ -74,12 +74,10 @@ export async function promoteDeploy(opts: {
   env?: string;
   cwd?: string;
   invalidate?: boolean;
-  /** When set, refuse promote if state was deployed to another account */
-  accountId?: string;
+  /** Current caller's AWS account — always checked against state.accountId. */
+  accountId: string;
 }): Promise<PromoteResult> {
-  if (opts.accountId) {
-    assertStateAccount(opts.state, opts.accountId);
-  }
+  assertStateAccount(opts.state, opts.accountId);
   const env = normalizeEnv(opts.env ?? DEFAULT_ENV);
   const row = assertRollbackable(opts.state, opts.deployId, opts.projectId);
   const prefix = row.s3_prefix ?? deployS3Prefix(opts.deployId);
@@ -105,7 +103,7 @@ export async function promoteDeploy(opts: {
   saveState(
     {
       ...opts.state,
-      ...(opts.accountId ? { accountId: opts.accountId } : {}),
+      accountId: opts.accountId,
       currentByEnv,
       currentDeployId: isProductionEnv(env)
         ? opts.deployId

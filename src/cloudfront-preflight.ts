@@ -78,45 +78,39 @@ export async function assertCloudFrontCreateAccess(
 
   const callerRef = `aft-cdn-check-${accountId}-${Date.now()}`;
 
-  let created;
-  try {
-    created = await cf.send(
-      new CreateDistributionCommand({
-        DistributionConfig: {
-          CallerReference: callerRef,
-          Comment: PROBE_COMMENT,
-          Enabled: false,
-          Origins: {
-            Quantity: 1,
-            Items: [
-              {
-                Id: "aft-probe",
-                DomainName: "aft-cdn-check.invalid",
-                CustomOriginConfig: {
-                  HTTPPort: 80,
-                  HTTPSPort: 443,
-                  OriginProtocolPolicy: "http-only",
-                },
+  const created = await cf.send(
+    new CreateDistributionCommand({
+      DistributionConfig: {
+        CallerReference: callerRef,
+        Comment: PROBE_COMMENT,
+        Enabled: false,
+        Origins: {
+          Quantity: 1,
+          Items: [
+            {
+              Id: "aft-probe",
+              DomainName: "aft-cdn-check.invalid",
+              CustomOriginConfig: {
+                HTTPPort: 80,
+                HTTPSPort: 443,
+                OriginProtocolPolicy: "http-only",
               },
-            ],
-          },
-          DefaultCacheBehavior: {
-            TargetOriginId: "aft-probe",
-            ViewerProtocolPolicy: "redirect-to-https",
-            TrustedSigners: { Enabled: false, Quantity: 0 },
-            ForwardedValues: {
-              QueryString: false,
-              Cookies: { Forward: "none" },
             },
-            MinTTL: 0,
-          },
+          ],
         },
-      }),
-    );
-  } catch (err) {
-    if (isCloudFrontVerificationError(err)) throw err;
-    throw err;
-  }
+        DefaultCacheBehavior: {
+          TargetOriginId: "aft-probe",
+          ViewerProtocolPolicy: "redirect-to-https",
+          TrustedSigners: { Enabled: false, Quantity: 0 },
+          ForwardedValues: {
+            QueryString: false,
+            Cookies: { Forward: "none" },
+          },
+          MinTTL: 0,
+        },
+      },
+    }),
+  );
 
   const id = created.Distribution?.Id;
   saveCloudFrontOk(accountId);
@@ -129,6 +123,14 @@ export async function assertCloudFrontCreateAccess(
   }
 }
 
+/** setTimeout that never keeps the CLI process alive on its own (best-effort background work). */
+function sleepUnref(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    timer.unref?.();
+  });
+}
+
 async function cleanupProbeDistribution(
   cf: CloudFrontClient,
   distributionId: string,
@@ -139,7 +141,7 @@ async function cleanupProbeDistribution(
       new GetDistributionCommand({ Id: distributionId }),
     );
     if (got.Distribution?.Status === "Deployed") break;
-    await new Promise((r) => setTimeout(r, 15_000));
+    await sleepUnref(15_000);
   }
 
   const cfg = await cf.send(

@@ -56,6 +56,11 @@ describe("deployErrorHints", () => {
     assert.ok(hints.some((h) => /Lambda/.test(h)));
   });
 
+  it("hints for CloudFront ETag conflicts", () => {
+    const hints = deployErrorHints("PreconditionFailed: The If-Match header");
+    assert.ok(hints.some((h) => /retry/i.test(h)));
+  });
+
   it("returns empty for unknown errors", () => {
     assert.deepEqual(deployErrorHints("something weird happened"), []);
   });

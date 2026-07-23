@@ -25,17 +25,44 @@ export function previewUrl(domainName: string, deployId: string) {
  * Make root-absolute asset refs work under /d/{depId}/ via <base href>.
  * Same object is served for production (OriginPath) — assets then load via /d/{id}/…
  * which the preview behavior routes correctly.
+ *
+ * Only rewrites asset-loading tags (script/link/img/source), never <a href>:
+ * navigation must stay root-absolute so links always resolve to the stable
+ * production URL, not get trapped under whichever /d/{depId}/ happened to
+ * render the page.
  */
+const ASSET_TAG_RE = /<(script|link|img|source)\b[^>]*>/gi;
+const ASSET_ATTR_RE = /\b(href|src|srcset)=(["'])([^"']*)\2/gi;
+
+function rewriteAssetTag(tag: string): string {
+  return tag.replace(ASSET_ATTR_RE, (full, attr: string, quote: string, value: string) => {
+    if (attr === "srcset") {
+      const rewritten = value
+        .split(",")
+        .map((part) => {
+          const trimmed = part.trim();
+          const [url, ...descriptor] = trimmed.split(/\s+/);
+          if (url && url.startsWith("/") && !url.startsWith("//")) {
+            return [url.slice(1), ...descriptor].join(" ");
+          }
+          return trimmed;
+        })
+        .join(", ");
+      return `${attr}=${quote}${rewritten}${quote}`;
+    }
+    if (value.startsWith("/") && !value.startsWith("//")) {
+      return `${attr}=${quote}${value.slice(1)}${quote}`;
+    }
+    return full;
+  });
+}
+
 export function rewriteHtmlForImmutableDeploy(
   html: string,
   deployId: string,
 ): string {
   const base = `/d/${deployId}/`;
-  // Root-absolute same-origin refs → relative so <base> applies
-  let out = html.replace(
-    /\b(href|src)=["']\/(?!\/)([^"']*)["']/gi,
-    (_m, attr: string, path: string) => `${attr}="${path}"`,
-  );
+  let out = html.replace(ASSET_TAG_RE, rewriteAssetTag);
   if (!/<base\s/i.test(out)) {
     if (/<head[^>]*>/i.test(out)) {
       out = out.replace(/<head([^>]*)>/i, `<head$1>\n    <base href="${base}">`);
