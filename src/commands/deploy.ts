@@ -39,6 +39,7 @@ import {
   isProductionEnv,
   normalizeEnv,
 } from "../environments.js";
+import { formatAwsResourcePlan } from "../aws-plan.js";
 import { printFriendlyError } from "../errors.js";
 import { formatDurationMs } from "../format.js";
 import { newDeployId } from "../ids.js";
@@ -47,6 +48,12 @@ import {
   aftEnvFunctionName,
   aftPreviewFunctionName,
 } from "../resource-names.js";
+import {
+  assertModeCompatible,
+  assertSsrAllowsEnv,
+  checkpointState,
+  destroyHintAfterPartialDeploy,
+} from "../state-guards.js";
 import {
   aftIntro,
   aftLog,
@@ -98,6 +105,16 @@ export async function deployCommand(opts: {
     process.exit(1);
   }
 
+  if (isSsr) {
+    try {
+      assertSsrAllowsEnv(deployEnvName);
+    } catch (err) {
+      aftIntro("deploy");
+      printFriendlyError(err, "SSR environments");
+      process.exit(1);
+    }
+  }
+
   const project = config?.name ?? cwd.split("/").pop() ?? "app";
   aftIntro(
     project,
@@ -115,6 +132,14 @@ export async function deployCommand(opts: {
   const absDir = join(cwd, dir);
   const state = loadState(cwd);
   const regionHint = opts.region ?? config?.region ?? "us-east-1";
+  const nextMode = isSsr ? "ssr" : "static";
+
+  try {
+    assertModeCompatible(state, nextMode);
+  } catch (err) {
+    printFriendlyError(err, "Mode conflict");
+    process.exit(1);
+  }
 
   // Offline dry-run: detect + plan only (no AWS login) — demos / CI friendly.
   if (opts.dryRun) {
@@ -134,6 +159,8 @@ export async function deployCommand(opts: {
         deployEnv.count
           ? `env vars ${deployEnv.count} would load`
           : "env vars none",
+        "",
+        formatAwsResourcePlan(nextMode),
       ].join("\n"),
       "Plan",
     );
@@ -169,6 +196,8 @@ export async function deployCommand(opts: {
       (aws.profile ? ` · profile ${aws.profile}` : ""),
   );
 
+  aftNote(formatAwsResourcePlan(nextMode), "Your AWS");
+
   // Gate CDN before build / storage — new accounts often need Support verification.
   {
     const check = aftSpinner();
@@ -198,10 +227,15 @@ export async function deployCommand(opts: {
       });
     } catch (err) {
       printFriendlyError(err);
+      if (loadState(cwd)?.bucket) {
+        aftNote(destroyHintAfterPartialDeploy(), "Cleanup");
+      }
       process.exit(1);
     }
     return;
   }
+
+  let checkpointed = false;
 
   const shouldBuild =
     opts.skipBuild === true
@@ -265,6 +299,17 @@ export async function deployCommand(opts: {
     bucketSpinner.start("Creating storage…");
     try {
       createdBucketThisRun = await ensureBucket(aws.s3, bucket, region);
+      checkpointState(
+        {
+          bucket,
+          region,
+          accountId: aws.accountId,
+          mode: "static",
+          projectId: state?.projectId,
+        },
+        cwd,
+      );
+      checkpointed = true;
       bucketSpinner.succeed(
         createdBucketThisRun ? "Storage ready" : "Using existing storage",
       );
@@ -292,10 +337,24 @@ export async function deployCommand(opts: {
         spa: config?.spa !== false,
         existingId,
       });
+      checkpointState(
+        {
+          bucket,
+          region,
+          accountId: aws.accountId,
+          mode: "static",
+          projectId: state?.projectId,
+          distributionId: dist.id,
+          domainName: dist.domainName,
+          oacId: dist.oacId,
+          oacName: dist.oacName,
+        },
+        cwd,
+      );
       cfSpinner.succeed(dist.created ? "CDN ready" : "Using existing CDN");
     } catch (err) {
       cfSpinner.fail("CDN setup failed");
-      if (createdBucketThisRun) {
+      if (createdBucketThisRun && !loadState(cwd)?.distributionId) {
         const clean = aftSpinner();
         clean.start("Cleaning up unused storage…");
         try {
@@ -427,6 +486,7 @@ export async function deployCommand(opts: {
     saveState(
       {
         projectId: projectRow.id,
+        accountId: aws.accountId,
         bucket,
         region,
         distributionId: dist.id,
@@ -474,6 +534,9 @@ export async function deployCommand(opts: {
     aftOutro("Deployed to your AWS account");
   } catch (err) {
     printFriendlyError(err);
+    if (checkpointed || loadState(cwd)?.bucket) {
+      aftNote(destroyHintAfterPartialDeploy(), "Cleanup");
+    }
     process.exit(1);
   }
 }

@@ -315,6 +315,7 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL) {
         env:
           typeof body.env === "string" ? body.env : undefined,
         cwd: project.path,
+        accountId: aws.accountId,
       });
       return json(res, 200, { ok: true, ...result });
     } catch (err) {

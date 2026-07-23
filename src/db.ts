@@ -4,10 +4,9 @@
  * Open-source local index of projects + deployments. Cloud sync is a later product.
  */
 import { DatabaseSync } from "node:sqlite";
-import { existsSync, mkdirSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { aftHomeDir } from "./aft-home.js";
 import { newDeployId, newProjectId } from "./ids.js";
+import { join } from "node:path";
 
 export type ProjectRow = {
   id: string;
@@ -45,9 +44,7 @@ export type DeploymentRow = {
 };
 
 function aftHome() {
-  const dir = join(homedir(), ".aft");
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-  return dir;
+  return aftHomeDir();
 }
 
 export function dbPath() {
@@ -55,6 +52,18 @@ export function dbPath() {
 }
 
 let cached: DatabaseSync | null = null;
+
+/** Close cached DB so the next getDb() uses current AFT_HOME (tests only). */
+export function resetDbCacheForTests() {
+  if (cached) {
+    try {
+      cached.close();
+    } catch {
+      // already closed
+    }
+    cached = null;
+  }
+}
 
 export function getDb(): DatabaseSync {
   if (cached) return cached;

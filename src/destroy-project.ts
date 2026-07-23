@@ -39,8 +39,10 @@ import {
   checkTargetsLive,
   planDestroyTargets,
   remainingLive,
+  waitTableGone,
   type LiveCheck,
 } from "./destroy-verify.js";
+import { assertStateAccount } from "./state-guards.js";
 
 export type DestroyProgress = (message: string) => void;
 
@@ -85,6 +87,7 @@ export async function previewDestroy(opts: {
     region: state.region ?? config?.region,
     profile: opts.profile,
   });
+  assertStateAccount(state, aws.accountId);
   const targets = planDestroyTargets(state, project);
   const before = await checkTargetsLive(aws, targets);
   return {
@@ -116,6 +119,7 @@ export async function destroyProject(opts: {
     region: state.region ?? config?.region,
     profile: opts.profile,
   });
+  assertStateAccount(state, aws.accountId);
   progress(`AWS account ${aws.accountId}`);
 
   const targets = planDestroyTargets(state, project);
@@ -170,7 +174,7 @@ export async function destroyProject(opts: {
   };
 }
 
-async function runTeardown(opts: {
+export async function runTeardown(opts: {
   aws: AwsClients;
   state: AftState;
   project: string;
@@ -304,15 +308,23 @@ async function runTeardown(opts: {
     }
 
     if (state.cacheTableName) {
-      progress(`Deleting DynamoDB ${state.cacheTableName}…`);
+      const tableName = state.cacheTableName;
+      progress(`Deleting DynamoDB ${tableName}…`);
       try {
         await aws.dynamodb.send(
-          new DeleteTableCommand({ TableName: state.cacheTableName }),
+          new DeleteTableCommand({ TableName: tableName }),
         );
-        deleted.push(`dynamodb:${state.cacheTableName}`);
-        progress(`Deleted table ${state.cacheTableName}`);
+        deleted.push(`dynamodb:${tableName}`);
+        progress(`Waiting for table ${tableName} to finish deleting…`);
+        await waitTableGone(aws.dynamodb, tableName, { onWait: progress });
+        progress(`Deleted table ${tableName}`);
       } catch (err) {
-        progress(err instanceof Error ? err.message : String(err));
+        const msg = err instanceof Error ? err.message : String(err);
+        if (/ResourceNotFoundException|NotFound/i.test(msg)) {
+          progress(`Table ${tableName} already gone`);
+        } else {
+          progress(msg);
+        }
       }
     }
 

@@ -2,6 +2,14 @@
 
 ## 0.1.0 — 2026-07-19
 
+### Hardening
+- Persist `accountId` in `.aft/state.json`; refuse destroy/rollback on wrong AWS profile
+- Checkpoint state during deploy so partial stacks remain destroyable (`aft destroy --yes`)
+- Hard-block static ↔ SSR mode switch without destroy first
+- Reject `--env` for Next.js SSR (production-only until env parity)
+- Wait for DynamoDB `DELETING` before destroy verify; treat deleting tables as gone
+- Dry-run / deploy print plain-language AWS resource plan (S3, CloudFront, and for SSR: Lambda, DynamoDB, SQS, IAM)
+
 ### Added
 - Deploy static / SPA sites to **your** AWS account (S3 + CloudFront + OAC)
 - Next.js SSR via OpenNext (Lambda Function URLs + IAM + CloudFront OAC)

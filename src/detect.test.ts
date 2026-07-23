@@ -56,4 +56,60 @@ describe("detectProject", () => {
       rmSync(dir, { recursive: true, force: true });
     }
   });
+
+  it("detects next-static when output export is set", () => {
+    const dir = mkdtempSync(join(tmpdir(), "aft-detect-"));
+    try {
+      writeFileSync(
+        join(dir, "package.json"),
+        JSON.stringify({
+          scripts: { build: "next build" },
+          dependencies: { next: "^15.0.0" },
+        }),
+      );
+      writeFileSync(
+        join(dir, "next.config.mjs"),
+        "export default { output: 'export' };\n",
+      );
+      const d = detectProject(dir);
+      assert.equal(d.framework, "next-static");
+      assert.equal(d.staticDeployable, true);
+      assert.equal(d.outDir, "out");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("detects vue without vite as vue", () => {
+    const dir = mkdtempSync(join(tmpdir(), "aft-detect-"));
+    try {
+      writeFileSync(
+        join(dir, "package.json"),
+        JSON.stringify({
+          scripts: { build: "vue-cli-service build" },
+          dependencies: { vue: "^3.0.0" },
+        }),
+      );
+      const d = detectProject(dir);
+      assert.equal(d.framework, "vue");
+      assert.equal(d.staticDeployable, true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("returns unknown when nothing matches", () => {
+    const dir = mkdtempSync(join(tmpdir(), "aft-detect-"));
+    try {
+      writeFileSync(
+        join(dir, "package.json"),
+        JSON.stringify({ name: "empty-lib" }),
+      );
+      const d = detectProject(dir);
+      assert.equal(d.framework, "unknown");
+      assert.equal(d.staticDeployable, false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });

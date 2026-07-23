@@ -451,6 +451,34 @@
         outline: none;
         border-color: #555;
       }
+      .modal .row {
+        display: flex;
+        gap: 0.5rem;
+        align-items: flex-end;
+        flex-wrap: wrap;
+        margin: 0.65rem 0;
+      }
+      .modal .row label {
+        flex: 1;
+        min-width: 140px;
+        margin: 0;
+      }
+      .modal .row button {
+        flex-shrink: 0;
+      }
+      .toolbar-check {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        font-size: 0.8125rem;
+        color: var(--muted);
+        white-space: nowrap;
+        cursor: pointer;
+        user-select: none;
+      }
+      .toolbar-check input {
+        margin: 0;
+      }
       .modal-actions {
         display: flex;
         gap: 0.5rem;
@@ -506,6 +534,7 @@
       let currentProjectId = null;
       let cachedProjects = [];
       let searchQuery = "";
+      let hideArchived = localStorage.getItem("aft.hideArchived") !== "0";
       let pollTimer = null;
       const POLL_MS = 8000;
 
@@ -611,6 +640,36 @@
         }, POLL_MS);
       }
 
+      function liveChecksHtml(checks, presentOnly = false) {
+        const rows = presentOnly
+          ? (checks || []).filter((c) => c.exists)
+          : checks || [];
+        if (!rows.length) {
+          return presentOnly
+            ? "<li>Nothing present — AWS already clean for this stack</li>"
+            : "<li>(none)</li>";
+        }
+        return rows
+          .map((c) => {
+            const mark = c.exists ? "PRESENT" : "gone";
+            const note =
+              c.note && !c.exists ? ` (${escapeHtml(c.note)})` : "";
+            return `<li><strong>${escapeHtml(mark)}</strong> ${escapeHtml(c.service)} ${escapeHtml(c.kind)} · ${escapeHtml(c.id)}${note}</li>`;
+          })
+          .join("");
+      }
+
+      function toolbarHtml() {
+        return `
+          <div class="toolbar">
+            <input type="search" id="search" placeholder="Filter by name, id, domain…" value="${escapeHtml(searchQuery)}" />
+            <label class="toolbar-check">
+              <input type="checkbox" id="hide-archived" ${hideArchived ? "checked" : ""} />
+              Hide archived
+            </label>
+          </div>`;
+      }
+
       function matchesSearch(p, q) {
         if (!q) return true;
         const hay = [
@@ -638,20 +697,24 @@
 
         if (!projects.length) {
           app.innerHTML = `
+            ${toolbarHtml()}
             <div class="empty">
               <h2>No sites yet</h2>
               <p>From any project folder, deploy to your AWS account:</p>
               <code>aft deploy</code>
-              <p style="margin-top:1rem">This page refreshes automatically.</p>
+              <p style="margin-top:1rem">This page refreshes automatically.${
+                hideArchived
+                  ? " Uncheck “Hide archived” to see destroyed sites."
+                  : ""
+              }</p>
             </div>`;
+          wireSearch();
           return;
         }
 
         if (!filtered.length) {
           app.innerHTML = `
-            <div class="toolbar">
-              <input type="search" id="search" placeholder="Filter sites…" value="${escapeHtml(searchQuery)}" />
-            </div>
+            ${toolbarHtml()}
             <div class="empty">
               <h2>No matches</h2>
               <p>Nothing matches “${escapeHtml(searchQuery)}”.</p>
@@ -661,9 +724,7 @@
         }
 
         app.innerHTML = `
-          <div class="toolbar">
-            <input type="search" id="search" placeholder="Filter by name, id, domain…" value="${escapeHtml(searchQuery)}" />
-          </div>
+          ${toolbarHtml()}
           <p class="hint">Click a site for deploy history. Archived = destroyed in AWS (kept locally).</p>
           ${filtered
             .map((p) => {
@@ -722,17 +783,26 @@
 
       function wireSearch() {
         const input = document.getElementById("search");
-        if (!input) return;
-        input.addEventListener("input", () => {
-          searchQuery = input.value.trim().toLowerCase();
-          renderList(cachedProjects);
-          const again = document.getElementById("search");
-          if (again) {
-            again.focus();
-            const len = again.value.length;
-            again.setSelectionRange(len, len);
-          }
-        });
+        if (input) {
+          input.addEventListener("input", () => {
+            searchQuery = input.value.trim().toLowerCase();
+            renderList(cachedProjects);
+            const again = document.getElementById("search");
+            if (again) {
+              again.focus();
+              const len = again.value.length;
+              again.setSelectionRange(len, len);
+            }
+          });
+        }
+        const hide = document.getElementById("hide-archived");
+        if (hide) {
+          hide.addEventListener("change", () => {
+            hideArchived = hide.checked;
+            localStorage.setItem("aft.hideArchived", hideArchived ? "1" : "0");
+            loadList();
+          });
+        }
       }
 
       function wireListActions() {
@@ -1075,106 +1145,173 @@
             <div class="modal" role="dialog" aria-modal="true" aria-labelledby="destroy-title">
               <h3 id="destroy-title">Destroy ${escapeHtml(project.name)}?</h3>
               <p class="warn">Deletes the AWS stack (${escapeHtml(mode)}), then verifies nothing remains. Local history stays archived.</p>
+              <div class="row">
+                <label for="destroy-profile">AWS profile <span style="font-weight:400;color:var(--muted)">(optional)</span>
+                  <input type="text" id="destroy-profile" autocomplete="off" spellcheck="false" placeholder="default / SSO profile name" />
+                </label>
+                <button type="button" id="destroy-recheck">Recheck</button>
+              </div>
               <p class="hint">Planned from state:</p>
               <ul class="inv-list">${invHtml}</ul>
               <p class="hint">Live in AWS (before):</p>
               <ul class="inv-list" id="destroy-live-list"><li>Checking…</li></ul>
+              <div id="destroy-after-wrap" hidden>
+                <p class="hint">After (live):</p>
+                <ul class="inv-list" id="destroy-after-list"></ul>
+                <p class="hint" id="destroy-deleted-hint" hidden></p>
+              </div>
               <label for="destroy-confirm-name">Type <strong>${escapeHtml(project.name)}</strong> to confirm</label>
               <input type="text" id="destroy-confirm-name" autocomplete="off" spellcheck="false" placeholder="${escapeHtml(project.name)}" />
               <p class="status" id="destroy-status"></p>
               <div class="modal-actions">
                 <button type="button" id="destroy-cancel">Cancel</button>
                 <button type="button" class="danger primary" id="destroy-confirm" disabled>Destroy + verify</button>
+                <button type="button" class="primary" id="destroy-done" hidden>Close</button>
               </div>
             </div>
           </div>`;
 
         const input = document.getElementById("destroy-confirm-name");
+        const profileInput = document.getElementById("destroy-profile");
         const confirmBtn = document.getElementById("destroy-confirm");
+        const cancelBtn = document.getElementById("destroy-cancel");
+        const doneBtn = document.getElementById("destroy-done");
+        const recheckBtn = document.getElementById("destroy-recheck");
         const statusEl = document.getElementById("destroy-status");
         const liveList = document.getElementById("destroy-live-list");
+        const afterWrap = document.getElementById("destroy-after-wrap");
+        const afterList = document.getElementById("destroy-after-list");
+        const deletedHint = document.getElementById("destroy-deleted-hint");
         const close = () => {
           root.innerHTML = "";
         };
 
-        document.getElementById("destroy-cancel").onclick = close;
+        cancelBtn.onclick = close;
+        doneBtn.onclick = async () => {
+          close();
+          await showProject(project.id);
+        };
         document.getElementById("destroy-backdrop").onclick = (e) => {
           if (e.target.id === "destroy-backdrop" && confirmBtn.dataset.busy !== "1") {
             close();
           }
         };
 
+        const profileBody = () => {
+          const profile = profileInput.value.trim();
+          return profile ? { profile } : {};
+        };
+
         const syncEnabled = () => {
           confirmBtn.disabled =
             input.value.trim() !== project.name ||
             confirmBtn.dataset.busy === "1" ||
-            confirmBtn.dataset.ready !== "1";
+            confirmBtn.dataset.ready !== "1" ||
+            confirmBtn.hidden;
         };
         input.addEventListener("input", syncEnabled);
         input.focus();
 
-        (async () => {
+        async function runPreview() {
+          liveList.innerHTML = "<li>Checking…</li>";
+          confirmBtn.dataset.ready = "0";
+          syncEnabled();
           try {
             const preview = await api(
               `/api/projects/${project.id}/destroy-preview`,
               {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: "{}",
+                body: JSON.stringify(profileBody()),
               },
             );
-            const present = (preview.before || []).filter((c) => c.exists);
-            liveList.innerHTML =
-              present.length === 0
-                ? "<li>Nothing present — AWS already clean for this stack</li>"
-                : present
-                    .map(
-                      (c) =>
-                        `<li><strong>PRESENT</strong> ${escapeHtml(c.service)} ${escapeHtml(c.kind)} · ${escapeHtml(c.id)}</li>`,
-                    )
-                    .join("");
+            liveList.innerHTML = liveChecksHtml(preview.before, true);
             statusEl.textContent = `Account ${preview.accountId} · ${preview.presentCount} present`;
             confirmBtn.dataset.ready = "1";
             syncEnabled();
           } catch (err) {
             liveList.innerHTML = `<li class="warn">${escapeHtml(err.message || "Live check failed")}</li>`;
-            statusEl.textContent = "Could not verify live inventory — destroy blocked";
+            statusEl.textContent =
+              "Could not verify live inventory — destroy blocked";
             confirmBtn.dataset.ready = "0";
             syncEnabled();
           }
-        })();
+        }
+
+        recheckBtn.onclick = () => runPreview();
+        profileInput.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            runPreview();
+          }
+        });
+
+        runPreview();
+
+        function showAfterResult(result, { clean }) {
+          afterWrap.hidden = false;
+          afterList.innerHTML = liveChecksHtml(result.after || [], false);
+          const deleted = result.deleted || [];
+          if (deleted.length) {
+            deletedHint.hidden = false;
+            deletedHint.textContent = `Deleted ops: ${deleted.join(", ")}`;
+          } else {
+            deletedHint.hidden = true;
+          }
+          confirmBtn.hidden = true;
+          cancelBtn.hidden = true;
+          input.disabled = true;
+          profileInput.disabled = true;
+          recheckBtn.disabled = true;
+          doneBtn.hidden = false;
+          statusEl.textContent = clean
+            ? `Verified clean · account ${result.accountId || ""}`
+            : `Incomplete — ${(result.remaining || []).length} still present · local state kept`;
+          if (clean) toast("Verified clean — nothing left to bill");
+        }
 
         confirmBtn.onclick = async () => {
           if (input.value.trim() !== project.name) return;
           confirmBtn.dataset.busy = "1";
           confirmBtn.disabled = true;
           input.disabled = true;
+          profileInput.disabled = true;
+          recheckBtn.disabled = true;
           statusEl.textContent =
             "Destroying… then re-checking AWS. CloudFront can take several minutes.";
           try {
-            const result = await api(`/api/projects/${project.id}/destroy`, {
+            const res = await fetch(`/api/projects/${project.id}/destroy`, {
               method: "POST",
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({
                 confirm: true,
                 confirmName: project.name,
+                ...profileBody(),
               }),
             });
-            if (result.verifiedClean === false) {
-              const left = (result.remaining || [])
-                .map((r) => `${r.service} ${r.kind}: ${r.id}`)
-                .join(", ");
+            let result = null;
+            try {
+              result = await res.json();
+            } catch {
+              result = null;
+            }
+            if (!res.ok && (!result || result.verifiedClean !== false)) {
               throw new Error(
-                `Still in AWS after destroy: ${left || "unknown"}. Local state kept — retry.`,
+                (result && result.error) || res.statusText || "Destroy failed",
               );
             }
-            toast("Verified clean — nothing left to bill");
-            close();
-            await showProject(project.id);
+            if (result.verifiedClean === false) {
+              showAfterResult(result, { clean: false });
+              confirmBtn.dataset.busy = "0";
+              return;
+            }
+            showAfterResult(result, { clean: true });
           } catch (err) {
             statusEl.textContent = err.message || "Destroy failed";
             confirmBtn.dataset.busy = "0";
             input.disabled = false;
+            profileInput.disabled = false;
+            recheckBtn.disabled = false;
             syncEnabled();
           }
         };
@@ -1185,7 +1322,8 @@
         currentProjectId = null;
         startListPoll();
         try {
-          const { projects } = await api("/api/projects");
+          const qs = hideArchived ? "?archived=0" : "";
+          const { projects } = await api(`/api/projects${qs}`);
           renderList(projects);
         } catch (err) {
           if (opts.silent && cachedProjects.length) return;

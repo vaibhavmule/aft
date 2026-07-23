@@ -26,6 +26,23 @@ npm run aft -- detect
 npm run aft -- deploy --dry-run
 ```
 
+## Tests
+
+Unit tests use **Node’s built-in test runner** and **mock AWS clients** — no real AWS credentials or network.
+
+```bash
+npm test                 # build + run dist/**/*.test.js
+npm run test:coverage    # same + c8 text/lcov report
+npm run typecheck
+```
+
+- Pure logic: environments, detect, resource names, cost, errors, state guards
+- AWS seams: `src/test-utils/mock-aws.ts` fakes `.send()` by command name (`HeadBucketCommand`, `DescribeTableCommand`, …)
+- Destroy verify / teardown / DynamoDB wait / CF preflight / promote are covered with mocks
+- Set `AFT_HOME` to a temp directory in tests so `~/.aft` is never touched (`resetDbCacheForTests()` after switching)
+
+When adding AWS calls, prefer injecting `AwsClients` (or a `.send`-compatible client) so tests can mock them.
+
 ## Guidelines
 
 1. **Comment the why** on non-obvious AWS / CDN choices (OAC, SPA error pages, credential chain).

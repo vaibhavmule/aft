@@ -34,4 +34,16 @@ describe("inventoryFromState", () => {
     assert.ok(iam);
     assert.equal(iam?.id, "aft-demo-lambda");
   });
+
+  it("lists CloudWatch log groups for SSR functions", () => {
+    const items = inventoryFromState({
+      mode: "ssr",
+      serverFunctionName: "aft-app-server",
+      imageFunctionName: "aft-app-image",
+    });
+    const logs = items.filter((i) => i.service === "CloudWatch");
+    assert.equal(logs.length, 2);
+    assert.ok(logs.some((l) => l.id === "/aws/lambda/aft-app-server"));
+    assert.ok(logs.some((l) => l.id === "/aws/lambda/aft-app-image"));
+  });
 });

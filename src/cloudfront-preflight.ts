@@ -9,7 +9,6 @@
  * The probe distribution is deleted in the background (does not block deploy).
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
 import {
   CreateDistributionCommand,
@@ -18,6 +17,7 @@ import {
   GetDistributionConfigCommand,
   type CloudFrontClient,
 } from "@aws-sdk/client-cloudfront";
+import { aftHomeDir } from "./aft-home.js";
 import { awsErrorMessage } from "./errors.js";
 
 type CapsFile = {
@@ -33,7 +33,7 @@ type CapsFile = {
 const PROBE_COMMENT = "aft-cdn-access-check";
 
 function capsPath() {
-  return join(homedir(), ".aft", "capabilities.json");
+  return join(aftHomeDir(), "capabilities.json");
 }
 
 function loadCaps(): CapsFile {
@@ -47,7 +47,7 @@ function loadCaps(): CapsFile {
 }
 
 function saveCloudFrontOk(accountId: string) {
-  const dir = join(homedir(), ".aft");
+  const dir = aftHomeDir();
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   const caps = loadCaps();
   caps.accounts[accountId] = {

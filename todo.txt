@@ -1,0 +1,39 @@
+# aft — todo
+# Updated: 2026-07-23
+
+## After launch (agreed)
+- [ ] Custom domains (ACM + DNS CNAME/ALIAS → CloudFront) — no nameserver move required for most setups
+- [ ] GitHub Action: official `aft deploy` workflow (OSS, uses user's AWS secrets)
+- [ ] Opt-in telemetry → small aft server (anonymous usage only; no secrets/code/AWS keys; default off)
+
+## Later / aft Cloud (wait for real users)
+- [ ] Hosted workset sync / team
+- [ ] Pretty URLs (*.aft.dev) if we own a parent domain
+- [ ] Aggregated failure intelligence from consented telemetry
+- [ ] npm publish (scoped name — `aft` is taken on npm)
+- [ ] SSR unique URLs + rollback / --env parity
+- [ ] aft prune (delete old S3 deploy prefixes)
+- [ ] Per-env dotenv (.env.staging) matching --env
+
+## Launch blockers / trust (do before or right after first public dogfood)
+- [x] Persist AWS accountId in .aft/state.json; refuse destroy if --profile account mismatches
+- [x] Failed / partial deploy: checkpoint state or auto-cleanup so destroy always works
+- [x] Block or migrate cleanly when switching static ↔ SSR (don't orphan the other stack)
+- [x] SSR: error or hard-warn if --env is passed (currently ignored; production-only)
+- [x] DynamoDB destroy verify: wait until table is gone (DELETING race)
+
+## Polish (nice soon)
+- [x] Destroy UI: show after-verify inventory; optional AWS profile field
+- [x] Hide archived projects toggle in aft ui
+- [x] Align CLI copy (rollback help says "production" but --env works)
+- [x] Inventory list CloudWatch log groups for SSR (destroy already deletes them)
+- [ ] Demo GIF / asciinema in README (LAUNCH.md)
+- [ ] Smoke on profile `aft` once CloudFront Support unlocks
+
+## Done (reference)
+- [x] Static + SSR deploy to user AWS
+- [x] Unique /d/{depId}/ + rollback (static)
+- [x] Named envs --env (static)
+- [x] Destroy + live before/after verify (OAC, CF functions, logs)
+- [x] Workset UI + SQLite
+- [x] Polymerize account cleaned of aft resources

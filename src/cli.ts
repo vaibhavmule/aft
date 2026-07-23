@@ -78,7 +78,7 @@ program
 
 program
   .command("rollback")
-  .description("Point production at a previous deploy (unique URL history)")
+  .description("Point an environment URL at a previous deploy (default: production)")
   .argument("[deployId]", "Deploy id (dep_…); omit to list")
   .option("-p, --profile <profile>", "AWS CLI profile")
   .option("-e, --env <name>", "Environment to update", "production")

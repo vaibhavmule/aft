@@ -146,6 +146,7 @@ export async function rollbackCommand(opts: {
       env,
       cwd,
       invalidate: opts.invalidate,
+      accountId: aws.accountId,
     });
     spin.succeed(`${env} updated`);
     aftNote(

@@ -216,6 +216,11 @@ export function inventoryFromState(
     ] as const) {
       if (name) {
         items.push({ service: "Lambda", kind, id: name });
+        items.push({
+          service: "CloudWatch",
+          kind: "Log group",
+          id: `/aws/lambda/${name}`,
+        });
       }
     }
     if (state.cacheTableName) {

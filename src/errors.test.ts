@@ -1,6 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { awsErrorCode, awsErrorMessage } from "./errors.js";
+import { awsErrorCode, awsErrorMessage, deployErrorHints } from "./errors.js";
 import { isCloudFrontVerificationError } from "./cloudfront-preflight.js";
 
 describe("awsErrorMessage", () => {
@@ -16,6 +16,11 @@ describe("awsErrorMessage", () => {
     assert.match(msg, /must be verified/);
     assert.match(msg, /CloudFront/);
   });
+
+  it("handles string and null", () => {
+    assert.equal(awsErrorMessage("boom"), "boom");
+    assert.equal(awsErrorMessage(null), "Unknown error");
+  });
 });
 
 describe("awsErrorCode", () => {
@@ -24,6 +29,35 @@ describe("awsErrorCode", () => {
       awsErrorCode({ Error: { Code: "AccessDenied" } }),
       "AccessDenied",
     );
+  });
+});
+
+describe("deployErrorHints", () => {
+  it("returns empty for CloudFront verification (friendly path handles it)", () => {
+    assert.deepEqual(
+      deployErrorHints(
+        "Your account must be verified before you can add new CloudFront resources.",
+      ),
+      [],
+    );
+  });
+
+  it("hints for missing credentials", () => {
+    const hints = deployErrorHints(
+      "Could not load credentials from shared file",
+    );
+    assert.ok(hints.some((h) => /get-caller-identity/.test(h)));
+    assert.ok(hints.some((h) => /--profile/.test(h)));
+  });
+
+  it("hints for AccessDenied permissions", () => {
+    const hints = deployErrorHints("AccessDenied: User is not authorized");
+    assert.ok(hints.some((h) => /missing permissions/.test(h)));
+    assert.ok(hints.some((h) => /Lambda/.test(h)));
+  });
+
+  it("returns empty for unknown errors", () => {
+    assert.deepEqual(deployErrorHints("something weird happened"), []);
   });
 });
 

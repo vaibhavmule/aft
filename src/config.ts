@@ -23,6 +23,8 @@ export type AftConfig = {
 export type AftState = {
   /** Local workset project id (proj_…) */
   projectId?: string;
+  /** AWS account that owns these resources (destroy must match) */
+  accountId?: string;
   bucket: string;
   region: string;
   distributionId?: string;

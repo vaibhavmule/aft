@@ -219,10 +219,12 @@ async function probeOne(
       return { ...t, exists: true };
     }
     if (t.key.startsWith("dynamodb:")) {
-      await aws.dynamodb.send(
+      const desc = await aws.dynamodb.send(
         new DescribeTableCommand({ TableName: t.id }),
       );
-      return { ...t, exists: true };
+      const status = desc.Table?.TableStatus;
+      const live = dynamoTableLiveStatus(status);
+      return { ...t, ...live };
     }
     if (t.key.startsWith("sqs:")) {
       const url = t.key.slice("sqs:".length);
@@ -282,4 +284,50 @@ export function formatLiveChecks(checks: LiveCheck[], presentOnly = false) {
 
 export function remainingLive(checks: LiveCheck[]) {
   return checks.filter((c) => c.exists);
+}
+
+/** DELETING tables are already on their way out — treat as absent for verify. */
+export function dynamoTableLiveStatus(
+  tableStatus: string | undefined,
+): Pick<LiveCheck, "exists" | "note"> {
+  if (!tableStatus) return { exists: false, note: "not found" };
+  if (tableStatus === "DELETING") return { exists: false, note: "deleting" };
+  return { exists: true };
+}
+
+function sleep(ms: number) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+/**
+ * After DeleteTable, poll until ResourceNotFound (Dynamo stays DELETING briefly).
+ * Cap ~2 minutes so destroy verify does not false-fail.
+ */
+export async function waitTableGone(
+  dynamodb: AwsClients["dynamodb"],
+  tableName: string,
+  opts?: { timeoutMs?: number; intervalMs?: number; onWait?: (msg: string) => void },
+): Promise<void> {
+  const timeoutMs = opts?.timeoutMs ?? 120_000;
+  const intervalMs = opts?.intervalMs ?? 3_000;
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const desc = await dynamodb.send(
+        new DescribeTableCommand({ TableName: tableName }),
+      );
+      const status = desc.Table?.TableStatus ?? "UNKNOWN";
+      opts?.onWait?.(`Waiting for DynamoDB ${tableName} (${status})…`);
+      await sleep(intervalMs);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (/ResourceNotFoundException|NotFound|does not exist/i.test(msg)) {
+        return;
+      }
+      throw err;
+    }
+  }
+  throw new Error(
+    `Timed out waiting for DynamoDB table ${tableName} to finish deleting`,
+  );
 }

@@ -53,6 +53,11 @@ import {
   aftCloudFrontFunctionNames,
   aftResourceSlug,
 } from "./resource-names.js";
+import {
+  assertModeCompatible,
+  checkpointState,
+  destroyHintAfterPartialDeploy,
+} from "./state-guards.js";
 
 const CACHE_PREFIX = "_cache";
 
@@ -127,24 +132,66 @@ export async function deploySsr(opts: {
     return;
   }
 
+  assertModeCompatible(opts.state, "ssr");
+
   // If a previous deploy was static-only, force a new SSR distribution.
   const existingDistId =
     opts.state?.mode === "ssr" ? opts.state.distributionId : undefined;
 
+  let checkpointed = false;
+  try {
   const bucketSpinner = spin("Ensuring S3 bucket…");
   const createdBucket = await ensureBucket(aws.s3, bucket, aws.region);
+  checkpointState(
+    {
+      bucket,
+      region: aws.region,
+      accountId: aws.accountId,
+      mode: "ssr",
+      projectId: opts.state?.projectId,
+      cacheTableName: tableName,
+      lambdaRoleName: roleName,
+      serverFunctionName: serverName,
+      imageFunctionName: imageName,
+      revalidationFunctionName: revalidateName,
+    },
+    cwd,
+  );
+  checkpointed = true;
   bucketSpinner.succeed(
     createdBucket ? `Created bucket ${bucket}` : `Using bucket ${bucket}`,
   );
 
   const tableSpinner = spin("Ensuring DynamoDB revalidation table…");
   const table = await ensureRevalidationTable(aws.dynamodb, tableName);
+  checkpointState(
+    {
+      bucket,
+      region: aws.region,
+      accountId: aws.accountId,
+      mode: "ssr",
+      cacheTableName: tableName,
+    },
+    cwd,
+  );
   tableSpinner.succeed(
     table.created ? `Created table ${tableName}` : `Using table ${tableName}`,
   );
 
   const queueSpinner = spin("Ensuring SQS revalidation queue…");
   const queue = await ensureRevalidationQueue(aws.sqs, queueName);
+  checkpointState(
+    {
+      bucket,
+      region: aws.region,
+      accountId: aws.accountId,
+      mode: "ssr",
+      cacheTableName: tableName,
+      revalidationQueueUrl: queue.url,
+      lambdaRoleName: roleName,
+    },
+    cwd,
+  );
   queueSpinner.succeed(
     queue.created ? `Created queue ${queueName}` : `Using queue ${queueName}`,
   );
@@ -158,6 +205,18 @@ export async function deploySsr(opts: {
     region: aws.region,
     accountId: aws.accountId,
   });
+  checkpointState(
+    {
+      bucket,
+      region: aws.region,
+      accountId: aws.accountId,
+      mode: "ssr",
+      lambdaRoleName: roleName,
+      cacheTableName: tableName,
+      revalidationQueueUrl: queue.url,
+    },
+    cwd,
+  );
   roleSpinner.succeed(`IAM role ready`);
 
   const zipRoot = join(tmpdir(), `aft-${project}-lambda`);
@@ -190,6 +249,20 @@ export async function deploySsr(opts: {
   serverSpinner.succeed(
     `${serverFn.created ? "Created" : "Updated"} server Lambda`,
   );
+  checkpointState(
+    {
+      bucket,
+      region: aws.region,
+      accountId: aws.accountId,
+      mode: "ssr",
+      serverFunctionName: serverFn.name,
+      serverFunctionUrl: serverUrl,
+      cacheTableName: tableName,
+      revalidationQueueUrl: queue.url,
+      lambdaRoleName: roleName,
+    },
+    cwd,
+  );
 
   let imageUrl: string | undefined;
   let imageFnName: string | undefined;
@@ -217,6 +290,19 @@ export async function deploySsr(opts: {
     imageSpinner.succeed(
       `${imageFn.created ? "Created" : "Updated"} image Lambda`,
     );
+    checkpointState(
+      {
+        bucket,
+        region: aws.region,
+        accountId: aws.accountId,
+        mode: "ssr",
+        imageFunctionName: imageFnName,
+        imageFunctionUrl: imageUrl,
+        serverFunctionName: serverFn.name,
+        serverFunctionUrl: serverUrl,
+      },
+      cwd,
+    );
   }
 
   if (openNext.revalidationDir) {
@@ -239,6 +325,18 @@ export async function deploySsr(opts: {
     });
     revSpinner.succeed(
       `${revFn.created ? "Created" : "Updated"} revalidation Lambda`,
+    );
+    checkpointState(
+      {
+        bucket,
+        region: aws.region,
+        accountId: aws.accountId,
+        mode: "ssr",
+        revalidationFunctionName: revalidateName,
+        serverFunctionName: serverFn.name,
+        imageFunctionName: imageFnName,
+      },
+      cwd,
     );
   }
 
@@ -265,6 +363,29 @@ export async function deploySsr(opts: {
       dist.created
         ? `Created CloudFront ${dist.id}`
         : `Updated CloudFront ${dist.id}`,
+    );
+    checkpointState(
+      {
+        bucket,
+        region: aws.region,
+        accountId: aws.accountId,
+        mode: "ssr",
+        distributionId: dist.id,
+        domainName: dist.domainName,
+        oacId: dist.oacId,
+        oacName: dist.oacName,
+        lambdaOacId: dist.lambdaOacId,
+        lambdaOacName: dist.lambdaOacName,
+        serverFunctionName: serverFn.name,
+        imageFunctionName: imageFnName,
+        revalidationFunctionName: openNext.revalidationDir
+          ? revalidateName
+          : undefined,
+        cacheTableName: tableName,
+        revalidationQueueUrl: queue.url,
+        lambdaRoleName: roleName,
+      },
+      cwd,
     );
   } catch (err) {
     cfSpinner.fail("CloudFront setup failed");
@@ -390,6 +511,7 @@ export async function deploySsr(opts: {
   saveState(
     {
       projectId: projectRow.id,
+      accountId: aws.accountId,
       bucket,
       region: aws.region,
       distributionId: dist.id,
@@ -439,4 +561,10 @@ export async function deploySsr(opts: {
     "Live",
   );
   aftOutro("Deployed Next.js SSR to your AWS account");
+  } catch (err) {
+    if (checkpointed) {
+      aftNote(destroyHintAfterPartialDeploy(), "Cleanup");
+    }
+    throw err;
+  }
 }

@@ -193,6 +193,15 @@ aft ui --no-open
 
 Record a GIF/asciinema for README later — see [LAUNCH.md](./LAUNCH.md).
 
+## Tests
+
+```bash
+npm test              # no AWS credentials required — mocks cover destroy/verify/promote
+npm run test:coverage # c8 text + lcov (see coverage/)
+```
+
+See [CONTRIBUTING.md](./CONTRIBUTING.md) for how mock AWS clients and `AFT_HOME` work.
+
 ## Contributing
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md).
