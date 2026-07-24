@@ -6,9 +6,47 @@ import {
   deleteBucket,
   emptyBucketPrefix,
   ensureBucket,
+  isBucketNotFoundError,
   putBucketPolicyForOac,
 } from "./s3.js";
 import { mockAwsClient, MockNotFoundError } from "./test-utils/mock-aws.js";
+
+describe("isBucketNotFoundError", () => {
+  it("accepts HTTP 404 and known AWS missing-bucket codes", () => {
+    assert.equal(
+      isBucketNotFoundError({ $metadata: { httpStatusCode: 404 } }),
+      true,
+    );
+    assert.equal(isBucketNotFoundError({ name: "NotFound" }), true);
+    assert.equal(isBucketNotFoundError({ name: "NoSuchBucket" }), true);
+    assert.equal(
+      isBucketNotFoundError({ name: "ResourceNotFoundException" }),
+      true,
+    );
+  });
+
+  it("rejects permission, throttle, and message-only lookalikes", () => {
+    assert.equal(
+      isBucketNotFoundError({
+        name: "AccessDenied",
+        $metadata: { httpStatusCode: 403 },
+        message: "bucket not found",
+      }),
+      false,
+    );
+    assert.equal(
+      isBucketNotFoundError({
+        name: "SlowDown",
+        $metadata: { httpStatusCode: 503 },
+      }),
+      false,
+    );
+    assert.equal(
+      isBucketNotFoundError(new Error("endpoint not found")),
+      false,
+    );
+  });
+});
 
 describe("bucketName", () => {
   it("slugs project and stays within 63 chars", () => {
@@ -72,6 +110,27 @@ describe("ensureBucket (mock)", () => {
 
     await ensureBucket(s3, "aft-eu", "eu-west-1");
     assert.deepEqual(constraint, { LocationConstraint: "eu-west-1" });
+  });
+
+  it("rethrows AccessDenied instead of attempting CreateBucket", async () => {
+    const s3 = mockAwsClient({
+      HeadBucketCommand: async () => {
+        const err = new Error("Access Denied") as Error & {
+          name: string;
+          $metadata: { httpStatusCode: number };
+        };
+        err.name = "AccessDenied";
+        err.$metadata = { httpStatusCode: 403 };
+        throw err;
+      },
+      CreateBucketCommand: async () => {
+        assert.fail("CreateBucket must not run on AccessDenied");
+      },
+    }) as unknown as S3Client;
+
+    await assert.rejects(() => ensureBucket(s3, "aft-denied", "us-east-1"), {
+      name: "AccessDenied",
+    });
   });
 });
 

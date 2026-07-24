@@ -33,18 +33,24 @@ export function bucketName(project: string, accountId: string) {
   return `aft-${safe}-${accountId}`.slice(0, 63);
 }
 
-/** True only for "bucket doesn't exist" — never for throttling/network/permission errors. */
-function isBucketNotFoundError(err: unknown): boolean {
+/**
+ * True only for "bucket doesn't exist".
+ * Matches HTTP 404 / known AWS codes — never free-form message text
+ * (e.g. "endpoint not found") and never 403 AccessDenied.
+ */
+export function isBucketNotFoundError(err: unknown): boolean {
   const e = err as {
     name?: string;
-    message?: string;
+    Code?: string;
+    code?: string;
     $metadata?: { httpStatusCode?: number };
   };
-  if (e?.$metadata?.httpStatusCode === 404) return true;
-  const name = (e?.name ?? "").toLowerCase();
-  if (name.includes("notfound")) return true;
-  const message = (e?.message ?? "").toLowerCase();
-  return message.includes("notfound") || message.includes("not found");
+  const status = e?.$metadata?.httpStatusCode;
+  if (status === 404) return true;
+  if (status !== undefined) return false;
+
+  const code = String(e?.name ?? e?.Code ?? e?.code ?? "");
+  return /^(NotFound|NoSuchBucket|ResourceNotFoundException|404)$/i.test(code);
 }
 
 /**

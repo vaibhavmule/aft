@@ -22,10 +22,16 @@ describe("deploy-urls", () => {
   });
 
   it("rewrites HTML for immutable preview", () => {
-    const html = `<!doctype html><html><head><title>x</title></head><body>
+    const html = `<!doctype html><html><head>
+<meta property="og:image" content="/og.png">
+<title>x</title>
+<style>body{background:url('/bg.png')}</style>
+</head><body>
 <script src="/assets/app.js"></script>
 <link href="/assets/app.css" rel="stylesheet">
 <img src="/logo.png" srcset="/logo.png 1x, /logo@2x.png 2x">
+<video poster="/poster.jpg" src="/clip.mp4"></video>
+<div style="background:url(/hero.jpg)"></div>
 <a href="https://example.com">ext</a>
 <a href="/page2.html">next page</a>
 </body></html>`;
@@ -35,10 +41,22 @@ describe("deploy-urls", () => {
     assert.match(out, /href="assets\/app\.css"/);
     assert.match(out, /src="logo\.png"/);
     assert.match(out, /srcset="logo\.png 1x, logo@2x\.png 2x"/);
+    assert.match(out, /content="og\.png"/);
+    assert.match(out, /poster="poster\.jpg"/);
+    assert.match(out, /src="clip\.mp4"/);
+    assert.match(out, /url\('bg\.png'\)/);
+    assert.match(out, /url\(hero\.jpg\)/);
     assert.match(out, /href="https:\/\/example\.com"/);
     // Navigation links must stay root-absolute — they always point at
     // production, never get trapped under this deploy's preview base.
     assert.match(out, /<a href="\/page2\.html">/);
+    // Protocol-relative CDN refs must stay untouched.
+    const cdn = rewriteHtmlForImmutableDeploy(
+      `<img src="//cdn.example/x.png"><div style="background:url(//cdn.example/y.png)"></div>`,
+      "dep_x",
+    );
+    assert.match(cdn, /src="\/\/cdn\.example\/x\.png"/);
+    assert.match(cdn, /url\(\/\/cdn\.example\/y\.png\)/);
   });
 
   it("exports a CloudFront Function that maps /d/dep_* paths", () => {

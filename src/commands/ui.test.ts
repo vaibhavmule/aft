@@ -1,6 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { mkdirSync, symlinkSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { tmpdir } from "node:os";
 import { isWithinRoot } from "./ui.js";
 
 describe("isWithinRoot", () => {
@@ -20,5 +22,20 @@ describe("isWithinRoot", () => {
     // e.g. root "/a/public" vs a crafted path "/a/public-evil/secret" —
     // startsWith(root) without a separator would wrongly allow this.
     assert.ok(!isWithinRoot("/a/public", "/a/public-evil/secret"));
+  });
+
+  it("rejects a symlink inside root that points outside", () => {
+    const base = join(tmpdir(), `aft-ui-root-${process.pid}-${Date.now()}`);
+    const pub = join(base, "public");
+    const secret = join(base, "secret.txt");
+    const link = join(pub, "escape");
+    mkdirSync(pub, { recursive: true });
+    writeFileSync(secret, "nope");
+    try {
+      symlinkSync(secret, link);
+      assert.ok(!isWithinRoot(pub, link));
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
   });
 });

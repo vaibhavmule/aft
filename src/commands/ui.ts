@@ -2,7 +2,7 @@
  * aft ui — tiny localhost workset server (open-source, no cloud account)
  */
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, realpathSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFile } from "node:child_process";
@@ -368,10 +368,22 @@ async function handleApi(req: IncomingMessage, res: ServerResponse, url: URL) {
   return json(res, 404, { error: "not found" });
 }
 
-/** Explicit containment check — never serve a path that resolves outside root. */
+/** Resolve symlinks when the path exists; otherwise fall back to path.resolve. */
+function resolvePath(p: string): string {
+  try {
+    return realpathSync(p);
+  } catch {
+    return resolve(p);
+  }
+}
+
+/**
+ * Explicit containment check — never serve a path that resolves outside root.
+ * Uses realpath so a symlink inside root that points outside is rejected.
+ */
 export function isWithinRoot(root: string, filePath: string): boolean {
-  const resolvedRoot = resolve(root);
-  const resolvedFile = resolve(filePath);
+  const resolvedRoot = resolvePath(root);
+  const resolvedFile = resolvePath(filePath);
   return (
     resolvedFile === resolvedRoot ||
     resolvedFile.startsWith(resolvedRoot + sep)

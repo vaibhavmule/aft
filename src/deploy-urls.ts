@@ -21,40 +21,75 @@ export function previewUrl(domainName: string, deployId: string) {
   return `https://${domainName}/d/${deployId}/`;
 }
 
+/** Same-origin root-absolute path (`/foo`), not protocol-relative (`//cdn…`). */
+function isRootAbsolutePath(value: string): boolean {
+  return value.startsWith("/") && !value.startsWith("//");
+}
+
 /**
  * Make root-absolute asset refs work under /d/{depId}/ via <base href>.
  * Same object is served for production (OriginPath) — assets then load via /d/{id}/…
  * which the preview behavior routes correctly.
  *
- * Only rewrites asset-loading tags (script/link/img/source), never <a href>:
+ * Rewrites asset-loading tags, CSS url(/…), and meta content URLs — never <a href>:
  * navigation must stay root-absolute so links always resolve to the stable
  * production URL, not get trapped under whichever /d/{depId}/ happened to
  * render the page.
  */
-const ASSET_TAG_RE = /<(script|link|img|source)\b[^>]*>/gi;
-const ASSET_ATTR_RE = /\b(href|src|srcset)=(["'])([^"']*)\2/gi;
+const ASSET_TAG_RE =
+  /<(script|link|img|source|video|audio|track|embed|image|use)\b[^>]*>/gi;
+const ASSET_ATTR_RE = /\b(href|src|srcset|poster|data)=(["'])([^"']*)\2/gi;
+const META_TAG_RE = /<meta\b[^>]*>/gi;
+const META_CONTENT_RE = /\bcontent=(["'])([^"']*)\1/gi;
+/** url(/path) in inline style= attrs and <style> blocks — not url(//cdn). */
+const CSS_URL_RE = /url\(\s*(['"]?)(\/(?!\/)[^)'"]*)\1\s*\)/gi;
+
+function rewriteSrcset(value: string): string {
+  return value
+    .split(",")
+    .map((part) => {
+      const trimmed = part.trim();
+      const [url, ...descriptor] = trimmed.split(/\s+/);
+      if (url && isRootAbsolutePath(url)) {
+        return [url.slice(1), ...descriptor].join(" ");
+      }
+      return trimmed;
+    })
+    .join(", ");
+}
 
 function rewriteAssetTag(tag: string): string {
-  return tag.replace(ASSET_ATTR_RE, (full, attr: string, quote: string, value: string) => {
-    if (attr === "srcset") {
-      const rewritten = value
-        .split(",")
-        .map((part) => {
-          const trimmed = part.trim();
-          const [url, ...descriptor] = trimmed.split(/\s+/);
-          if (url && url.startsWith("/") && !url.startsWith("//")) {
-            return [url.slice(1), ...descriptor].join(" ");
-          }
-          return trimmed;
-        })
-        .join(", ");
-      return `${attr}=${quote}${rewritten}${quote}`;
-    }
-    if (value.startsWith("/") && !value.startsWith("//")) {
-      return `${attr}=${quote}${value.slice(1)}${quote}`;
-    }
-    return full;
-  });
+  return tag.replace(
+    ASSET_ATTR_RE,
+    (full, attr: string, quote: string, value: string) => {
+      if (attr === "srcset") {
+        return `${attr}=${quote}${rewriteSrcset(value)}${quote}`;
+      }
+      if (isRootAbsolutePath(value)) {
+        return `${attr}=${quote}${value.slice(1)}${quote}`;
+      }
+      return full;
+    },
+  );
+}
+
+function rewriteMetaTag(tag: string): string {
+  return tag.replace(
+    META_CONTENT_RE,
+    (full, quote: string, value: string) => {
+      if (isRootAbsolutePath(value)) {
+        return `content=${quote}${value.slice(1)}${quote}`;
+      }
+      return full;
+    },
+  );
+}
+
+function rewriteCssUrls(html: string): string {
+  return html.replace(
+    CSS_URL_RE,
+    (_full, quote: string, path: string) => `url(${quote}${path.slice(1)}${quote})`,
+  );
 }
 
 export function rewriteHtmlForImmutableDeploy(
@@ -63,6 +98,8 @@ export function rewriteHtmlForImmutableDeploy(
 ): string {
   const base = `/d/${deployId}/`;
   let out = html.replace(ASSET_TAG_RE, rewriteAssetTag);
+  out = out.replace(META_TAG_RE, rewriteMetaTag);
+  out = rewriteCssUrls(out);
   if (!/<base\s/i.test(out)) {
     if (/<head[^>]*>/i.test(out)) {
       out = out.replace(/<head([^>]*)>/i, `<head$1>\n    <base href="${base}">`);
