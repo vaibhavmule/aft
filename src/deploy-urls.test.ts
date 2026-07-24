@@ -59,6 +59,17 @@ describe("deploy-urls", () => {
     assert.match(cdn, /url\(\/\/cdn\.example\/y\.png\)/);
   });
 
+  it("never touches script content, even text that looks like a CSS url()", () => {
+    const html = `<script>
+      function fetchUrl(path) { return fetch(path); }
+      fetchUrl("/api/data");
+      console.log(getUrl("/x"));
+    </script>`;
+    const out = rewriteHtmlForImmutableDeploy(html, "dep_abc123");
+    assert.match(out, /fetchUrl\("\/api\/data"\)/);
+    assert.match(out, /getUrl\("\/x"\)/);
+  });
+
   it("exports a CloudFront Function that maps /d/dep_* paths", () => {
     assert.match(DEPLOY_PREVIEW_FUNCTION_CODE, /dep_/);
     assert.match(DEPLOY_PREVIEW_FUNCTION_CODE, /\/deploys\//);

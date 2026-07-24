@@ -43,6 +43,10 @@ const META_TAG_RE = /<meta\b[^>]*>/gi;
 const META_CONTENT_RE = /\bcontent=(["'])([^"']*)\1/gi;
 /** url(/path) in inline style= attrs and <style> blocks — not url(//cdn). */
 const CSS_URL_RE = /url\(\s*(['"]?)(\/(?!\/)[^)'"]*)\1\s*\)/gi;
+/** <style>…</style> body, captured separately so only the CSS text is rewritten. */
+const STYLE_BLOCK_RE = /(<style\b[^>]*>)([\s\S]*?)(<\/style>)/gi;
+/** style="…" attribute value on any tag. */
+const STYLE_ATTR_RE = /\bstyle=(["'])([\s\S]*?)\1/gi;
 
 function rewriteSrcset(value: string): string {
   return value
@@ -85,10 +89,28 @@ function rewriteMetaTag(tag: string): string {
   );
 }
 
-function rewriteCssUrls(html: string): string {
-  return html.replace(
+/** Rewrite url(/path) refs within a CSS text blob (never run on arbitrary HTML/JS). */
+function rewriteCssText(css: string): string {
+  return css.replace(
     CSS_URL_RE,
     (_full, quote: string, path: string) => `url(${quote}${path.slice(1)}${quote})`,
+  );
+}
+
+/** Only touch CSS inside <style> bodies — leaves surrounding markup untouched. */
+function rewriteStyleBlocks(html: string): string {
+  return html.replace(
+    STYLE_BLOCK_RE,
+    (_full, open: string, body: string, close: string) =>
+      `${open}${rewriteCssText(body)}${close}`,
+  );
+}
+
+/** Only touch CSS inside style="…" attribute values, never other attributes/text. */
+function rewriteStyleAttrs(html: string): string {
+  return html.replace(
+    STYLE_ATTR_RE,
+    (_full, quote: string, value: string) => `style=${quote}${rewriteCssText(value)}${quote}`,
   );
 }
 
@@ -99,7 +121,8 @@ export function rewriteHtmlForImmutableDeploy(
   const base = `/d/${deployId}/`;
   let out = html.replace(ASSET_TAG_RE, rewriteAssetTag);
   out = out.replace(META_TAG_RE, rewriteMetaTag);
-  out = rewriteCssUrls(out);
+  out = rewriteStyleBlocks(out);
+  out = rewriteStyleAttrs(out);
   if (!/<base\s/i.test(out)) {
     if (/<head[^>]*>/i.test(out)) {
       out = out.replace(/<head([^>]*)>/i, `<head$1>\n    <base href="${base}">`);
