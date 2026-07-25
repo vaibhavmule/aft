@@ -46,4 +46,24 @@ describe("inventoryFromState", () => {
     assert.ok(logs.some((l) => l.id === "/aws/lambda/aft-app-server"));
     assert.ok(logs.some((l) => l.id === "/aws/lambda/aft-app-image"));
   });
+
+  it("static guesses omit Lambda OAC and xfh function", () => {
+    const items = inventoryFromState(
+      {
+        mode: "static",
+        bucket: "aft-hello-123",
+        distributionId: "E1",
+        domainName: "d111.cloudfront.net",
+        region: "us-east-1",
+      },
+      { project: "aft-hello" },
+    );
+    const oacs = items.filter((i) => i.kind === "OAC").map((i) => i.id);
+    const fns = items.filter((i) => i.kind === "Function").map((i) => i.id);
+    assert.ok(oacs.includes("aft-aft-hello"));
+    assert.ok(!oacs.some((id) => id.includes("lambda")));
+    assert.ok(fns.some((n) => n.includes("preview")));
+    assert.ok(fns.some((n) => n.includes("env")));
+    assert.ok(!fns.some((n) => n.includes("xfh")));
+  });
 });

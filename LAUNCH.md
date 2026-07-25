@@ -41,7 +41,8 @@ Repo: https://github.com/vaibhavmule/aft
 ## Checklist (day-of)
 
 - [ ] Hello / SSR / Vite example stacks destroyed if not needed
-- [ ] README + GIF or asciinema of `detect` → `deploy --dry-run` → (live) → `aft ui`
+- [x] README Architecture + Roadmap + Hello World + dry-run SVG
+- [ ] Live GIF/asciinema of `aft deploy` (after CF unlock); UI PNGs via `npm run demo:ui`
 - [ ] CloudFront unlocked on launch AWS account; smoke `aft deploy --profile aft`
 - [ ] Post Show HN first, then PH
 - [ ] Monitor GitHub issues for AWS credential / region / CF-verify questions
@@ -51,12 +52,13 @@ Repo: https://github.com/vaibhavmule/aft
 ```bash
 nvm use
 cd /path/to/aft && npm run build && npm link
+npm run demo                    # no AWS — detect + dry-run
+# Seed UI for screenshots:
+AFT_HOME=/tmp/aft-demo-ui npm run demo:ui
+AFT_HOME=/tmp/aft-demo-ui npm run aft -- ui --port 8787 --no-open
+
 cd examples/hello
-aft detect
-aft deploy --dry-run
 # aft deploy --profile aft   # only after Support unlocks CloudFront
-aft ui --no-open
-# open http://127.0.0.1:8787 — capture workset screenshot
 ```
 
 Asciinema: `asciinema rec aft-demo.cast` then convert to GIF for README.

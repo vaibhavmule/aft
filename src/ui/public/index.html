@@ -868,7 +868,7 @@
                     (idx === 0 && data.deploySummary
                       ? data.deploySummary
                       : null);
-                  const summaryBody = s
+                  const summaryBody = s?.assets
                     ? `
                 <div class="deploy-summary">
                   <h4>${escapeHtml(s.framework)} · ${escapeHtml(s.mode)}</h4>

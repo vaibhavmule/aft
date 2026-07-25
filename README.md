@@ -1,6 +1,6 @@
 # aft
 
-**Open source.** Better Amplify + Vercel-like DX — deploy static frontends to **your** AWS account.
+**Open source.** Better Amplify + Vercel-like DX — deploy static frontends and Next.js SSR to **your** AWS account.
 
 ```bash
 aft deploy
@@ -14,17 +14,103 @@ aft ui
 
 License: **Apache-2.0** · Requires **Node 22+** ([nvm](https://github.com/nvm-sh/nvm): `nvm use` — see `.nvmrc`)
 
+![aft detect + deploy --dry-run](./docs/assets/aft-hello-dry-run.svg)
+
+<p align="center">
+  <img src="./docs/assets/aft-ui-list.png" alt="aft ui — local workset list" width="720" />
+</p>
+
+<p align="center">
+  <img src="./docs/assets/aft-ui-detail.png" alt="aft ui — project detail with deploy history" width="720" />
+</p>
+
 ## Why open source?
 
 - You connect **your** AWS account — the deploy engine should be auditable.
 - Uses your existing **AWS CLI** credentials (no proprietary login for the CLI).
 - Local workset DB on your machine (`~/.aft/aft.sqlite`). Hosted “aft Cloud” comes later.
 
+## Hello World (first deploy)
+
+The shortest path from zero → a planned deploy. **No AWS required** until the last step.
+
+```bash
+# 1. Install aft from this repo
+git clone https://github.com/vaibhavmule/aft.git
+cd aft && nvm use && npm install && npm run build && npm link
+
+# 2. Try the bundled static example (no AWS)
+cd examples/hello
+aft detect
+aft deploy --dry-run
+
+# Or from the repo root:
+npm run demo
+```
+
+When your AWS account can create CloudFront distributions:
+
+```bash
+cd examples/hello
+aws sts get-caller-identity --profile aft   # any profile with S3 + CloudFront
+aft deploy --profile aft
+aft ui
+```
+
+You get:
+
+| URL | Meaning |
+| --- | --- |
+| `https://{cf}/` | Production (current deploy) |
+| `https://{cf}/d/{depId}/` | Immutable URL for that deploy |
+| `aft ui` | Local workset — projects, history, destroy |
+
+Teardown anytime: `aft destroy --yes`.
+
+## Install (from source)
+
+```bash
+git clone https://github.com/vaibhavmule/aft.git
+cd aft
+nvm use                 # Node 22+
+npm install
+npm run build
+npm link                # puts `aft` on your PATH
+```
+
+npm publish / package name TBD (`aft` is taken on npm).
+
+## Architecture
+
+```text
+Your laptop                         Your AWS account
+───────────                         ────────────────
+aft CLI  ──(AWS CLI creds)──►  S3 (private, versioned deploys/)
+aft.json (settings)            CloudFront + OAC (HTTPS edge)
+.aft/state.json (resources)    CloudFront Functions (/d/, /e/)
+~/.aft/aft.sqlite (workset)    [SSR] Lambda + DynamoDB + SQS
+aft ui (localhost:8787)
+```
+
+**Three persistence layers** (do not conflate them):
+
+| Layer | Where | Purpose |
+| --- | --- | --- |
+| `aft.json` | Project root (often committed) | Name, region, dir, spa, public env defaults |
+| `.aft/state.json` | Project root (gitignored) | Live AWS resource IDs + owning account id |
+| `~/.aft/aft.sqlite` | Machine-local | Cross-project history for `aft status` / `aft ui` |
+
+**Static / SPA deploy flow:** detect → optional build → upload to `deploys/{depId}/` → ensure CloudFront + OAC → point env at that deploy → invalidate → record workset.
+
+**URLs:** production = distribution root (`OriginPath`); named envs = `/e/{env}/`; every deploy keeps `/d/{depId}/` forever until you prune.
+
+**Safety:** destroy/rollback refuse the wrong AWS account; partial deploys checkpoint state so `aft destroy` can finish cleanup; static↔SSR switch requires destroy first.
+
 ## Framework support
 
 | Framework | Today | Notes |
 | --- | --- | --- |
-| Static HTML | ✅ | Just `index.html` |
+| Static HTML | ✅ | Just `index.html` — see `examples/hello` |
 | React (Vite) | ✅ | Auto build → `dist/` — see `examples/vite-spa` |
 | React (CRA / Rsbuild) | ✅ | → `build/` |
 | Vue / Vite | ✅ | → `dist/` |
@@ -40,20 +126,7 @@ aft deploy
 aft deploy --profile work
 ```
 
-## Install (from source)
-
-```bash
-git clone https://github.com/vaibhavmule/aft.git
-cd aft
-nvm use                 # Node 22+
-npm install
-npm run build
-npm link                # puts `aft` on your PATH
-```
-
-npm publish / package name TBD.
-
-## Quick start
+## Quick start (your app)
 
 ```bash
 cd my-app
@@ -116,24 +189,6 @@ Destroy only archives the local workset row when the **after** probe finds nothi
 
 Or open **aft ui** → project → **Destroy**: live PRESENT list → type project name → destroy + verify.
 
-## Examples
-
-| Path | Kind |
-| --- | --- |
-| [`examples/hello`](./examples/hello) | Static HTML |
-| [`examples/vite-spa`](./examples/vite-spa) | React + Vite SPA |
-| [`examples/next-ssr`](./examples/next-ssr) | Next.js SSR (OpenNext) |
-
-## Local workset
-
-Every successful deploy writes to **`~/.aft/aft.sqlite`**:
-
-- `proj_…` project id (stable per folder path)
-- `dep_…` deployment id + Deployment Summary
-- estimated monthly cost (rough, not your AWS bill)
-
-`aft ui` lists projects and deploy history. Localhost only.
-
 ## What it creates in your AWS account
 
 **Static / SPA**
@@ -149,6 +204,52 @@ Every successful deploy writes to **`~/.aft/aft.sqlite`**:
 - **Lambda** (server, image, revalidate) with IAM Function URLs
 - **DynamoDB** + **SQS** for ISR
 - **CloudFront** routing static → S3, rest → Lambda
+
+## Examples
+
+| Path | Kind |
+| --- | --- |
+| [`examples/hello`](./examples/hello) | Static HTML — **start here** |
+| [`examples/vite-spa`](./examples/vite-spa) | React + Vite SPA |
+| [`examples/next-ssr`](./examples/next-ssr) | Next.js SSR (OpenNext) |
+
+## Local workset
+
+Every successful deploy writes to **`~/.aft/aft.sqlite`**:
+
+- `proj_…` project id (stable per folder path)
+- `dep_…` deployment id + Deployment Summary
+- estimated monthly cost (rough, not your AWS bill)
+
+`aft ui` lists projects and deploy history. Localhost only.
+
+## Roadmap
+
+| Now (OSS CLI) | Next | Later |
+| --- | --- | --- |
+| Static / SPA + immutable `/d/` URLs | Custom domains (ACM + DNS) | aft Cloud (hosted workset) |
+| Named envs `--env` + rollback | Official GitHub Action | Pretty URLs (`*.aft.dev`) |
+| Next.js SSR (OpenNext) | SSR env / rollback parity | Team sync / SSO |
+| Local `aft ui` + destroy verify | `aft prune` old prefixes | Opt-in telemetry (default off) |
+| Mock tests + CI (Node 22/24) | npm publish (scoped name) | |
+
+CloudFront account verification is an AWS Support step — once unlocked, `aft deploy --profile aft` on `examples/hello` is the smoke test.
+
+## Demo (no AWS)
+
+```bash
+npm run demo          # detect + dry-run on examples/hello
+```
+
+Seed a fake workset and open the UI (for screenshots / PH gallery):
+
+```bash
+AFT_HOME=/tmp/aft-demo-ui node --import tsx scripts/seed-demo-workset.ts
+AFT_HOME=/tmp/aft-demo-ui npm run aft -- ui --port 8787 --no-open
+# open http://127.0.0.1:8787
+```
+
+Recording notes: [docs/demo.md](./docs/demo.md) · launch checklist: [LAUNCH.md](./LAUNCH.md).
 
 ## Troubleshooting
 
@@ -181,24 +282,15 @@ aws sts get-caller-identity --profile my-profile
 aft deploy --profile my-profile
 ```
 
-## Demo (terminal)
-
-```bash
-cd examples/hello
-aft detect
-aft deploy --dry-run
-# aft deploy --profile <aws>   # when CloudFront is unlocked
-aft ui --no-open
-```
-
-Record a GIF/asciinema for README later — see [LAUNCH.md](./LAUNCH.md).
-
-## Tests
+## Tests & CI
 
 ```bash
 npm test              # no AWS credentials required — mocks cover destroy/verify/promote
 npm run test:coverage # c8 text + lcov (see coverage/)
+npm run demo          # Hello World dry-run (also no AWS)
 ```
+
+GitHub Actions (`.github/workflows/ci.yml`) runs typecheck + tests on **Node 22 and 24**.
 
 See [CONTRIBUTING.md](./CONTRIBUTING.md) for how mock AWS clients and `AFT_HOME` work.
 

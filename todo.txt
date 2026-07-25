@@ -1,5 +1,5 @@
 # aft — todo
-# Updated: 2026-07-23
+# Updated: 2026-07-25
 
 ## After launch (agreed)
 - [ ] Custom domains (ACM + DNS CNAME/ALIAS → CloudFront) — no nameserver move required for most setups
@@ -27,7 +27,12 @@
 - [x] Hide archived projects toggle in aft ui
 - [x] Align CLI copy (rollback help says "production" but --env works)
 - [x] Inventory list CloudWatch log groups for SSR (destroy already deletes them)
-- [ ] Demo GIF / asciinema in README (LAUNCH.md)
+- [x] README Architecture + Roadmap + Hello World
+- [x] npm run demo (detect + dry-run, no AWS)
+- [x] Terminal SVG in README (docs/assets/aft-hello-dry-run.svg)
+- [x] Seed script for aft ui screenshots (scripts/seed-demo-workset.ts)
+- [x] aft ui PNG screenshots into docs/assets (seeded workset)
+- [ ] Live deploy GIF / asciinema once CloudFront Support unlocks
 - [ ] Smoke on profile `aft` once CloudFront Support unlocks
 
 ## Done (reference)

@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="420" viewBox="0 0 880 420" role="img" aria-label="aft detect and deploy dry-run terminal">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0b1220"/>
+      <stop offset="100%" stop-color="#121a2b"/>
+    </linearGradient>
+  </defs>
+  <rect width="880" height="420" rx="12" fill="url(#bg)"/>
+  <rect x="0" y="0" width="880" height="36" rx="12" fill="#1a2336"/>
+  <rect x="0" y="24" width="880" height="12" fill="#1a2336"/>
+  <circle cx="22" cy="18" r="6" fill="#ff5f56"/>
+  <circle cx="42" cy="18" r="6" fill="#ffbd2e"/>
+  <circle cx="62" cy="18" r="6" fill="#27c93f"/>
+  <text x="90" y="22" fill="#8b9bb4" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12">examples/hello  aft Hello World</text>
+
+  <text font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" xml:space="preserve">
+    <tspan x="28" y="68" fill="#5eead4">$</tspan>
+    <tspan x="48" y="68" fill="#e8eef8">aft detect</tspan>
+
+    <tspan x="28" y="96" fill="#8b9bb4">  framework   </tspan>
+    <tspan fill="#e8eef8">Static HTML</tspan>
+    <tspan x="28" y="116" fill="#8b9bb4">  out dir     </tspan>
+    <tspan fill="#e8eef8">./</tspan>
+    <tspan x="28" y="136" fill="#8b9bb4">  deployable  </tspan>
+    <tspan fill="#5eead4">yes (static ’ S3/CloudFront)</tspan>
+
+    <tspan x="28" y="172" fill="#5eead4">$</tspan>
+    <tspan x="48" y="172" fill="#e8eef8">aft deploy --dry-run</tspan>
+
+    <tspan x="28" y="200" fill="#c4b5fd">Ç</tspan>
+    <tspan x="48" y="200" fill="#e8eef8">Plan</tspan>
+
+    <tspan x="48" y="224" fill="#8b9bb4">mode     </tspan><tspan fill="#e8eef8">static</tspan>
+    <tspan x="48" y="244" fill="#8b9bb4">env      </tspan><tspan fill="#e8eef8">production</tspan>
+    <tspan x="48" y="264" fill="#8b9bb4">upload   </tspan><tspan fill="#e8eef8">./</tspan>
+    <tspan x="48" y="284" fill="#8b9bb4">urls     </tspan><tspan fill="#e8eef8">unique /d/{depId}/ + rollback</tspan>
+
+    <tspan x="48" y="316" fill="#8b9bb4">In your AWS account this deploy will create/use:</tspan>
+    <tspan x="48" y="336" fill="#e8eef8">" S3 bucket  site files (versioned under /d/{deployId}/)</tspan>
+    <tspan x="48" y="356" fill="#e8eef8">" CloudFront distribution + OAC  public HTTPS edge</tspan>
+    <tspan x="48" y="376" fill="#e8eef8">" CloudFront Functions  /d/ preview + /e/{env}/ routing</tspan>
+
+    <tspan x="28" y="404" fill="#5eead4"></tspan>
+    <tspan x="48" y="404" fill="#8b9bb4">Dry run  no AWS calls, no changes made.</tspan>
+  </text>
+</svg>

@@ -19,6 +19,8 @@
     "typecheck": "tsc --noEmit",
     "test": "npm run build && node --test 'dist/**/*.test.js'",
     "test:coverage": "npm run build && c8 --reporter=text --reporter=lcov node --test 'dist/**/*.test.js'",
+    "demo": "node scripts/demo-hello.mjs",
+    "demo:ui": "node --import tsx scripts/seed-demo-workset.ts",
     "prepublishOnly": "npm run build"
   },
   "engines": {

@@ -7,7 +7,10 @@
  */
 import {
   aftCloudFrontFunctionNames,
+  aftEnvFunctionName,
+  aftOacName,
   aftOacNames,
+  aftPreviewFunctionName,
 } from "./resource-names.js";
 
 export type CostLine = {
@@ -182,10 +185,19 @@ export function inventoryFromState(
     });
   }
 
+  // Guessed names cover older state files missing IDs. Keep guesses mode-aware
+  // so a static project never lists Lambda OAC / SSR-only CloudFront Functions.
+  const guessedOacs = opts?.project
+    ? mode === "ssr"
+      ? aftOacNames(opts.project)
+      : [aftOacName(opts.project)]
+    : [];
   const oacLabels = [
     state.oacName ?? state.oacId,
-    state.lambdaOacName ?? state.lambdaOacId,
-    ...(opts?.project ? aftOacNames(opts.project) : []),
+    ...(mode === "ssr" || state.lambdaOacId || state.lambdaOacName
+      ? [state.lambdaOacName ?? state.lambdaOacId]
+      : []),
+    ...guessedOacs,
   ].filter(Boolean) as string[];
   for (const id of [...new Set(oacLabels)]) {
     items.push({
@@ -196,9 +208,14 @@ export function inventoryFromState(
     });
   }
 
+  const guessedFns = opts?.project
+    ? mode === "ssr"
+      ? aftCloudFrontFunctionNames(opts.project)
+      : [aftPreviewFunctionName(opts.project), aftEnvFunctionName(opts.project)]
+    : [];
   const fnNames = [
     ...(state.cloudFrontFunctionNames ?? []),
-    ...(opts?.project ? aftCloudFrontFunctionNames(opts.project) : []),
+    ...guessedFns,
   ];
   for (const name of [...new Set(fnNames)]) {
     items.push({
