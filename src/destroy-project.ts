@@ -43,6 +43,7 @@ import {
   type LiveCheck,
 } from "./destroy-verify.js";
 import { assertStateAccount } from "./state-guards.js";
+import { awsErrorMatches } from "./errors.js";
 
 export type DestroyProgress = (message: string) => void;
 
@@ -133,7 +134,11 @@ export async function destroyProject(opts: {
   await runTeardown({ aws, state, project, mode, progress, deleted });
 
   progress("Verifying inventory (after)…");
-  const after = await checkTargetsLive(aws, targets);
+  // Confirm PRESENT results a few times — S3 HeadBucket can return stale
+  // 200s right after DeleteBucket and falsely fail the clean verify.
+  const after = await checkTargetsLive(aws, targets, {
+    confirmPresentRetries: 3,
+  });
   const remaining = remainingLive(after);
   const verifiedClean = remaining.length === 0;
 
@@ -196,8 +201,7 @@ export async function runTeardown(opts: {
       deleted.push(`cloudfront:${distId}`);
       progress(`Deleted CloudFront ${distId}`);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (/NoSuchDistribution|404/i.test(msg)) {
+      if (awsErrorMatches(err, /NoSuchDistribution|404/i)) {
         progress(`CloudFront ${distId} already gone`);
       } else {
         throw err;
@@ -299,7 +303,7 @@ export async function runTeardown(opts: {
         progress(`Deleted log group ${logGroup}`);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        if (/ResourceNotFoundException|NotFound|404/i.test(msg)) {
+        if (awsErrorMatches(err, /ResourceNotFoundException|NotFound|404/i)) {
           progress(`Log group ${logGroup} already gone`);
         } else {
           progress(`Log group ${logGroup}: ${msg}`);
@@ -319,11 +323,10 @@ export async function runTeardown(opts: {
         await waitTableGone(aws.dynamodb, tableName, { onWait: progress });
         progress(`Deleted table ${tableName}`);
       } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (/ResourceNotFoundException|NotFound/i.test(msg)) {
+        if (awsErrorMatches(err, /ResourceNotFoundException|NotFound/i)) {
           progress(`Table ${tableName} already gone`);
         } else {
-          progress(msg);
+          progress(err instanceof Error ? err.message : String(err));
         }
       }
     }
@@ -374,8 +377,7 @@ export async function runTeardown(opts: {
       deleted.push(`s3:${state.bucket}`);
       progress(`Deleted bucket ${state.bucket}`);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (/NoSuchBucket|404|NotFound/i.test(msg)) {
+      if (awsErrorMatches(err, /NoSuchBucket|404|NotFound/i)) {
         progress(`Bucket ${state.bucket} already gone`);
       } else {
         throw err;

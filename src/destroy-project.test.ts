@@ -169,7 +169,7 @@ describe("runTeardown (mock AWS)", () => {
     const aws = createMockAws({
       cloudfront: {
         GetDistributionConfigCommand: async () => {
-          throw new Error("NoSuchDistribution: missing");
+          throw new MockNotFoundError("NoSuchDistribution");
         },
         ListOriginAccessControlsCommand: async () => ({
           OriginAccessControlList: { Items: [] },

@@ -24,6 +24,7 @@ import { type S3Client } from "@aws-sdk/client-s3";
 import { Upload } from "@aws-sdk/lib-storage";
 import { createReadStream } from "node:fs";
 import { zipDirectory } from "./zip.js";
+import { awsErrorMatches } from "./errors.js";
 
 async function uploadZipToS3(
   s3: S3Client,
@@ -233,8 +234,8 @@ export async function grantCloudFrontFunctionUrlAccess(
         }),
       );
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (!/ResourceConflictException|already exists/i.test(msg)) throw err;
+      if (!awsErrorMatches(err, /ResourceConflictException|already exists/i))
+        throw err;
     }
   }
 

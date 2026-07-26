@@ -1,6 +1,11 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { awsErrorCode, awsErrorMessage, deployErrorHints } from "./errors.js";
+import {
+  awsErrorCode,
+  awsErrorMatches,
+  awsErrorMessage,
+  deployErrorHints,
+} from "./errors.js";
 import { isCloudFrontVerificationError } from "./cloudfront-preflight.js";
 
 describe("awsErrorMessage", () => {
@@ -29,6 +34,35 @@ describe("awsErrorCode", () => {
       awsErrorCode({ Error: { Code: "AccessDenied" } }),
       "AccessDenied",
     );
+  });
+});
+
+describe("awsErrorMatches", () => {
+  it("matches the real S3 HeadBucket 404 shape (name NotFound, message UnknownError)", () => {
+    // Observed live: deleted-bucket HeadBucket throws exactly this — the
+    // message alone would never match, which once made destroy verify
+    // report the bucket as still PRESENT.
+    const err = Object.assign(new Error("UnknownError"), {
+      name: "NotFound",
+      $metadata: { httpStatusCode: 404 },
+    });
+    assert.equal(awsErrorMatches(err, /NotFound|NoSuchBucket/i), true);
+  });
+
+  it("matches on HTTP status when code and message are unhelpful", () => {
+    const err = Object.assign(new Error("UnknownError"), {
+      name: "UnknownError",
+      $metadata: { httpStatusCode: 404 },
+    });
+    assert.equal(awsErrorMatches(err, /404/), true);
+  });
+
+  it("does not match unrelated errors", () => {
+    const err = Object.assign(new Error("Rate exceeded"), {
+      name: "Throttling",
+      $metadata: { httpStatusCode: 400 },
+    });
+    assert.equal(awsErrorMatches(err, /NotFound|NoSuch|404/i), false);
   });
 });
 

@@ -26,6 +26,7 @@ import {
 import type {
   CacheBehavior,
   CloudFrontClient,
+  Origin,
 } from "@aws-sdk/client-cloudfront";
 import { DEPLOY_PREVIEW_FUNCTION_CODE } from "./deploy-urls.js";
 import {
@@ -39,11 +40,35 @@ import {
   aftOacName,
   aftPreviewFunctionName,
 } from "./resource-names.js";
+import { awsErrorMatches } from "./errors.js";
 
 /** True when CloudFront reports the distribution id doesn't exist. */
 function isNoSuchDistributionError(err: unknown): boolean {
   const e = err as { name?: string; Code?: string };
   return (e?.name ?? e?.Code) === "NoSuchDistribution";
+}
+
+/**
+ * A complete S3 origin for UpdateDistribution. Like cache behaviors,
+ * origins added via update are rejected when required fields are missing
+ * (e.g. IllegalUpdate: "The 'OriginCustomHeaders' field is missing").
+ */
+function aftS3Origin(opts: {
+  id: string;
+  domainName: string;
+  originAccessControlId?: string;
+}): Origin {
+  return {
+    Id: opts.id,
+    DomainName: opts.domainName,
+    OriginAccessControlId: opts.originAccessControlId,
+    OriginPath: "",
+    CustomHeaders: { Quantity: 0, Items: [] },
+    S3OriginConfig: { OriginAccessIdentity: "" },
+    ConnectionAttempts: 3,
+    ConnectionTimeout: 10,
+    OriginShield: { Enabled: false },
+  };
 }
 
 /**
@@ -375,13 +400,13 @@ export async function ensureEnvAliasRouting(
   }
 
   if (!config.Origins.Items.some((o) => o.Id === originId)) {
-    config.Origins.Items.push({
-      Id: originId,
-      DomainName: template.DomainName,
-      OriginAccessControlId: template.OriginAccessControlId,
-      OriginPath: "",
-      S3OriginConfig: { OriginAccessIdentity: "" },
-    });
+    config.Origins.Items.push(
+      aftS3Origin({
+        id: originId,
+        domainName: template.DomainName,
+        originAccessControlId: template.OriginAccessControlId,
+      }),
+    );
     config.Origins.Quantity = config.Origins.Items.length;
     dirty = true;
   }
@@ -465,13 +490,13 @@ export async function ensureDeployPreviewRouting(
     if (!template?.DomainName) {
       throw new Error("No S3 origin to clone for preview routing");
     }
-    config.Origins.Items.push({
-      Id: "s3-origin-raw",
-      DomainName: template.DomainName,
-      OriginAccessControlId: template.OriginAccessControlId,
-      OriginPath: "",
-      S3OriginConfig: { OriginAccessIdentity: "" },
-    });
+    config.Origins.Items.push(
+      aftS3Origin({
+        id: "s3-origin-raw",
+        domainName: template.DomainName,
+        originAccessControlId: template.OriginAccessControlId,
+      }),
+    );
     config.Origins.Quantity = config.Origins.Items.length;
     dirty = true;
   }
@@ -723,8 +748,7 @@ export async function deleteCloudFrontFunctionByName(
     await cf.send(new DeleteFunctionCommand({ Name: name, IfMatch: etag }));
     return true;
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (/NoSuchFunctionExists|does not exist/i.test(msg)) return false;
+    if (isMissingFunction(err)) return false;
     throw err;
   }
 }
@@ -760,8 +784,8 @@ export async function deleteOriginAccessControlById(
     );
     return true;
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (/NoSuchOriginAccessControl|NotFound|404/i.test(msg)) return false;
+    if (awsErrorMatches(err, /NoSuchOriginAccessControl|NotFound|404/i))
+      return false;
     throw err;
   }
 }

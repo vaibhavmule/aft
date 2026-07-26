@@ -18,6 +18,7 @@ import { GetRoleCommand } from "@aws-sdk/client-iam";
 import { DescribeLogGroupsCommand } from "@aws-sdk/client-cloudwatch-logs";
 import type { AwsClients } from "./aws.js";
 import type { AftState } from "./config.js";
+import { awsErrorMatches } from "./errors.js";
 import {
   aftCloudFrontFunctionNames,
   aftOacNames,
@@ -155,15 +156,30 @@ export function planDestroyTargets(
   return targets;
 }
 
-/** Probe AWS for each planned target (read-only). */
+/**
+ * Probe AWS for each planned target (read-only).
+ *
+ * `confirmPresentRetries` re-probes targets that report PRESENT before
+ * believing them — used by the after-destroy verify, where S3's
+ * HeadBucket can return stale 200s for a just-deleted bucket
+ * (eventual consistency) and falsely fail the clean check.
+ */
 export async function checkTargetsLive(
   aws: AwsClients,
   targets: DestroyTarget[],
+  opts?: { confirmPresentRetries?: number; retryDelayMs?: number },
 ): Promise<LiveCheck[]> {
+  const retries = opts?.confirmPresentRetries ?? 0;
+  const delayMs = opts?.retryDelayMs ?? 5_000;
   const oacCache = await listOacNames(aws);
   const out: LiveCheck[] = [];
   for (const t of targets) {
-    out.push(await probeOne(aws, t, oacCache));
+    let check = await probeOne(aws, t, oacCache);
+    for (let i = 0; i < retries && check.exists; i++) {
+      await sleep(delayMs);
+      check = await probeOne(aws, t, oacCache);
+    }
+    out.push(check);
   }
   return out;
 }
@@ -254,15 +270,16 @@ async function probeOne(
     }
     return { ...t, exists: false, note: "unknown target type" };
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
     if (
-      /NotFound|NoSuch|404|does not exist|NoSuchBucket|NoSuchDistribution|NoSuchFunction|ResourceNotFound|NoSuchEntity/i.test(
-        msg,
+      awsErrorMatches(
+        err,
+        /NotFound|NoSuch|404|does not exist|ResourceNotFound|NoSuchEntity/i,
       )
     ) {
       return { ...t, exists: false, note: "not found" };
     }
     // AccessDenied etc. — treat as unknown/still possibly present so we don't claim clean
+    const msg = err instanceof Error ? err.message : String(err);
     return {
       ...t,
       exists: true,
@@ -320,8 +337,9 @@ export async function waitTableGone(
       opts?.onWait?.(`Waiting for DynamoDB ${tableName} (${status})…`);
       await sleep(intervalMs);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      if (/ResourceNotFoundException|NotFound|does not exist/i.test(msg)) {
+      if (
+        awsErrorMatches(err, /ResourceNotFoundException|NotFound|does not exist/i)
+      ) {
         return;
       }
       throw err;

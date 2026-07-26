@@ -146,6 +146,35 @@ describe("checkTargetsLive (mock AWS)", () => {
     assert.equal(remainingLive(checks).length, 1);
   });
 
+  it("re-probes PRESENT results when confirmPresentRetries is set (S3 eventual consistency)", async () => {
+    let headCalls = 0;
+    const aws = createMockAws({
+      s3: {
+        // Stale 200 right after DeleteBucket, then the truth.
+        HeadBucketCommand: async () => {
+          headCalls += 1;
+          if (headCalls === 1) return {};
+          throw new MockNotFoundError("NotFound");
+        },
+      },
+      cloudfront: {
+        ListOriginAccessControlsCommand: async () => ({
+          OriginAccessControlList: { Items: [] },
+        }),
+      },
+    });
+
+    const checks = await checkTargetsLive(
+      aws,
+      [{ key: "s3:b", service: "S3", kind: "Bucket", id: "b" }],
+      { confirmPresentRetries: 2, retryDelayMs: 1 },
+    );
+
+    assert.equal(headCalls, 2);
+    assert.equal(checks[0].exists, false);
+    assert.equal(remainingLive(checks).length, 0);
+  });
+
   it("treats DynamoDB DELETING as absent", async () => {
     const aws = createMockAws({
       cloudfront: {

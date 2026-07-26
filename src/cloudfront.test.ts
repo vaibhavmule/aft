@@ -273,8 +273,11 @@ describe("ensureEnvAliasRouting (mock)", () => {
       env: "staging",
     });
 
-    const origins = (updated?.Origins as { Items?: { Id: string }[] })?.Items;
-    assert.ok(origins?.some((o) => o.Id === "s3-origin-env-staging"));
+    const origins = (updated?.Origins as { Items?: { Id: string; CustomHeaders?: { Quantity: number } }[] })?.Items;
+    const envOrigin = origins?.find((o) => o.Id === "s3-origin-env-staging");
+    assert.ok(envOrigin);
+    // UpdateDistribution rejects origins missing OriginCustomHeaders.
+    assert.equal(envOrigin?.CustomHeaders?.Quantity, 0);
     const behaviors = (updated?.CacheBehaviors as { Items?: { PathPattern: string; TargetOriginId: string; SmoothStreaming?: boolean }[] })?.Items;
     const behavior = behaviors?.find((b) => b.PathPattern === "e/staging*");
     assert.equal(behavior?.TargetOriginId, "s3-origin-env-staging");
@@ -368,8 +371,11 @@ describe("ensureDeployPreviewRouting (mock)", () => {
 
     await ensureDeployPreviewRouting(cf, { distributionId: "E1", project: "demo" });
 
-    const origins = (updated?.Origins as { Items?: { Id: string }[] })?.Items;
-    assert.ok(origins?.some((o) => o.Id === "s3-origin-raw"));
+    const origins = (updated?.Origins as { Items?: { Id: string; CustomHeaders?: { Quantity: number } }[] })?.Items;
+    const rawOrigin = origins?.find((o) => o.Id === "s3-origin-raw");
+    assert.ok(rawOrigin);
+    // UpdateDistribution rejects origins missing OriginCustomHeaders.
+    assert.equal(rawOrigin?.CustomHeaders?.Quantity, 0);
     const behaviors = (updated?.CacheBehaviors as { Items?: { PathPattern: string; TargetOriginId: string; SmoothStreaming?: boolean }[] })?.Items;
     const behavior = behaviors?.find((b) => b.PathPattern === "d/*");
     assert.equal(behavior?.TargetOriginId, "s3-origin-raw");

@@ -35,6 +35,21 @@ export function awsErrorCode(err: unknown): string | undefined {
   return e.Error?.Code ?? e.Code ?? e.name;
 }
 
+/**
+ * Match an AWS error by code, HTTP status, or message.
+ *
+ * SDK v3 messages are often useless (S3 HeadBucket 404 → name "NotFound",
+ * message "UnknownError"), so never classify on message alone.
+ */
+export function awsErrorMatches(err: unknown, pattern: RegExp): boolean {
+  const code = awsErrorCode(err);
+  if (code && pattern.test(code)) return true;
+  const status = (err as { $metadata?: { httpStatusCode?: number } } | null)
+    ?.$metadata?.httpStatusCode;
+  if (status !== undefined && pattern.test(String(status))) return true;
+  return pattern.test(awsErrorMessage(err));
+}
+
 function isCloudFrontVerifyError(message: string): boolean {
   const m = message.toLowerCase();
   return (

@@ -12,10 +12,17 @@ export type AwsCommand = {
 
 export type SendHandler = (command: AwsCommand) => Promise<unknown> | unknown;
 
+/**
+ * Mirrors real AWS SDK v3 "not found" errors: the error *code* lives in
+ * `name` and the message is often useless (e.g. S3 HeadBucket 404 →
+ * name "NotFound", message "UnknownError"). Production code must classify
+ * by code/status, never by message — this shape keeps tests honest.
+ */
 export class MockNotFoundError extends Error {
-  name = "ResourceNotFoundException";
-  constructor(message = "ResourceNotFoundException: not found") {
-    super(message);
+  $metadata = { httpStatusCode: 404 };
+  constructor(code = "ResourceNotFoundException") {
+    super("UnknownError");
+    this.name = code;
   }
 }
 
@@ -26,7 +33,7 @@ export function mockAwsClient(handlers: Record<string, SendHandler> = {}) {
       const name = command.constructor?.name ?? "UnknownCommand";
       const handler = handlers[name] ?? handlers["*"];
       if (!handler) {
-        throw new MockNotFoundError(`${name}: not found`);
+        throw new MockNotFoundError("ResourceNotFoundException");
       }
       return handler(command);
     },
