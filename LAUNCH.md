@@ -43,7 +43,7 @@ Repo: https://github.com/vaibhavmule/aft
 - [ ] Hello / SSR / Vite example stacks destroyed if not needed
 - [x] README Architecture + Roadmap + Hello World + dry-run SVG
 - [ ] Live GIF/asciinema of `aft deploy` (after CF unlock); UI PNGs via `npm run demo:ui`
-- [ ] CloudFront unlocked on launch AWS account; smoke `aft deploy --profile aft`
+- [x] CloudFront unlocked on launch AWS account; smoke `aft deploy --profile aft` (full deploy → staging → rollback → destroy cycle verified live)
 - [ ] Post Show HN first, then PH
 - [ ] Monitor GitHub issues for AWS credential / region / CF-verify questions
 

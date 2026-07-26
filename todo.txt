@@ -33,7 +33,7 @@
 - [x] Seed script for aft ui screenshots (scripts/seed-demo-workset.ts)
 - [x] aft ui PNG screenshots into docs/assets (seeded workset)
 - [ ] Live deploy GIF / asciinema once CloudFront Support unlocks
-- [ ] Smoke on profile `aft` once CloudFront Support unlocks
+- [x] Smoke on profile `aft` — full cycle verified live (deploy, staging, rollback, destroy clean)
 
 ## Done (reference)
 - [x] Static + SSR deploy to user AWS
