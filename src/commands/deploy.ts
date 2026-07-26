@@ -77,6 +77,9 @@ export async function deployCommand(opts: {
   build?: boolean;
   skipBuild?: boolean;
   env?: string;
+  provider?: string;
+  accountId?: string;
+  domain?: string;
 }) {
   const started = Date.now();
   const cwd = process.cwd();
@@ -89,6 +92,19 @@ export async function deployCommand(opts: {
     printFriendlyError(err, "Invalid --env");
     process.exit(1);
   }
+
+  const providerRaw =
+    opts.provider?.trim().toLowerCase() ||
+    config?.provider ||
+    "aws";
+  if (providerRaw !== "aws" && providerRaw !== "cloudflare") {
+    printFriendlyError(
+      new Error(`Unknown provider "${providerRaw}". Use aws or cloudflare.`),
+      "Invalid --provider",
+    );
+    process.exit(1);
+  }
+  const provider = providerRaw as "aws" | "cloudflare";
 
   const isSsr =
     detected.framework === "next-ssr" || config?.framework === "next-ssr";
@@ -115,10 +131,23 @@ export async function deployCommand(opts: {
     }
   }
 
+  if (provider === "cloudflare" && isSsr) {
+    aftIntro("deploy");
+    printFriendlyError(
+      new Error(
+        "Cloudflare provider is static-only for now. Use --provider aws for Next.js SSR.",
+      ),
+      "Provider",
+    );
+    process.exit(1);
+  }
+
   const project = config?.name ?? cwd.split("/").pop() ?? "app";
   aftIntro(
     project,
-    `${detected.label}${isSsr ? " · SSR" : ""} · ${deployEnvName}`,
+    `${detected.label}${isSsr ? " · SSR" : ""} · ${deployEnvName}${
+      provider === "cloudflare" ? " · cloudflare" : ""
+    }`,
   );
   if (detected.note) {
     aftLog.message(pc.dim(detected.note));
@@ -130,6 +159,23 @@ export async function deployCommand(opts: {
 
   const dir = resolveDeployDir(config, opts.dir, cwd);
   const absDir = join(cwd, dir);
+
+  if (provider === "cloudflare") {
+    const { deployCloudflareStatic } = await import(
+      "../providers/cloudflare-deploy.js"
+    );
+    await deployCloudflareStatic({
+      cwd,
+      project,
+      config,
+      absDir,
+      accountId: opts.accountId,
+      customDomain: opts.domain,
+      dryRun: opts.dryRun === true,
+    });
+    return;
+  }
+
   const state = loadState(cwd);
   const regionHint = opts.region ?? config?.region ?? "us-east-1";
   const nextMode = isSsr ? "ssr" : "static";

@@ -18,6 +18,8 @@ export type AftConfig = {
   framework?: string;
   /** Non-secret / shareable public env defaults (secrets → .env.local) */
   env?: Record<string, string>;
+  /** Deploy target — aws (default) or cloudflare Pages */
+  provider?: "aws" | "cloudflare";
 };
 
 export type AftState = {
@@ -32,6 +34,8 @@ export type AftState = {
   lastDeployAt?: string;
   /** static SPA/HTML vs Next.js SSR (OpenNext) */
   mode?: "static" | "ssr";
+  /** Which cloud this state was last deployed to */
+  provider?: "aws" | "cloudflare";
   serverFunctionName?: string;
   imageFunctionName?: string;
   revalidationFunctionName?: string;
@@ -53,6 +57,13 @@ export type AftState = {
   lambdaOacName?: string;
   /** CloudFront Function names created for this project */
   cloudFrontFunctionNames?: string[];
+  /** Cloudflare Pages state when provider === cloudflare */
+  cloudflare?: {
+    pagesProject?: string;
+    pagesUrl?: string;
+    deploymentId?: string;
+    customDomain?: string;
+  };
 };
 
 const CONFIG_FILE = "aft.json";

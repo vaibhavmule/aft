@@ -54,10 +54,22 @@ program
 
 program
   .command("deploy")
-  .description("Deploy this app to your AWS account")
+  .description("Deploy this app to your AWS account (or Cloudflare Pages)")
   .option("-d, --dir <dir>", "Directory to deploy (overrides aft.json)")
   .option("-p, --profile <profile>", "AWS CLI profile (same as AWS_PROFILE)")
   .option("-r, --region <region>", "AWS region")
+  .option(
+    "--provider <name>",
+    "Cloud provider: aws or cloudflare (default: aft.json provider, else aws)",
+  )
+  .option(
+    "--account-id <id>",
+    "Cloudflare account id (or set CLOUDFLARE_ACCOUNT_ID)",
+  )
+  .option(
+    "--domain <hostname>",
+    "Custom domain to attach (Cloudflare Pages, e.g. aft.page)",
+  )
   .option("--build", "Force run build before deploy")
   .option("--skip-build", "Upload existing output folder only")
   .option("--no-invalidate", "Skip CloudFront invalidation")
