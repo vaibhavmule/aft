@@ -275,9 +275,11 @@ describe("ensureEnvAliasRouting (mock)", () => {
 
     const origins = (updated?.Origins as { Items?: { Id: string }[] })?.Items;
     assert.ok(origins?.some((o) => o.Id === "s3-origin-env-staging"));
-    const behaviors = (updated?.CacheBehaviors as { Items?: { PathPattern: string; TargetOriginId: string }[] })?.Items;
+    const behaviors = (updated?.CacheBehaviors as { Items?: { PathPattern: string; TargetOriginId: string; SmoothStreaming?: boolean }[] })?.Items;
     const behavior = behaviors?.find((b) => b.PathPattern === "e/staging*");
     assert.equal(behavior?.TargetOriginId, "s3-origin-env-staging");
+    // UpdateDistribution rejects behaviors missing SmoothStreaming.
+    assert.equal(behavior?.SmoothStreaming, false);
   });
 
   it("is a no-op when already fully wired (idempotent)", async () => {
@@ -368,9 +370,11 @@ describe("ensureDeployPreviewRouting (mock)", () => {
 
     const origins = (updated?.Origins as { Items?: { Id: string }[] })?.Items;
     assert.ok(origins?.some((o) => o.Id === "s3-origin-raw"));
-    const behaviors = (updated?.CacheBehaviors as { Items?: { PathPattern: string; TargetOriginId: string }[] })?.Items;
+    const behaviors = (updated?.CacheBehaviors as { Items?: { PathPattern: string; TargetOriginId: string; SmoothStreaming?: boolean }[] })?.Items;
     const behavior = behaviors?.find((b) => b.PathPattern === "d/*");
     assert.equal(behavior?.TargetOriginId, "s3-origin-raw");
+    // UpdateDistribution rejects behaviors missing SmoothStreaming.
+    assert.equal(behavior?.SmoothStreaming, false);
   });
 
   it("is a no-op when already fully wired (idempotent)", async () => {

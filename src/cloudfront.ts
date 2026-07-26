@@ -23,7 +23,10 @@ import {
   GetOriginAccessControlCommand,
   ListOriginAccessControlsCommand,
 } from "@aws-sdk/client-cloudfront";
-import type { CloudFrontClient } from "@aws-sdk/client-cloudfront";
+import type {
+  CacheBehavior,
+  CloudFrontClient,
+} from "@aws-sdk/client-cloudfront";
 import { DEPLOY_PREVIEW_FUNCTION_CODE } from "./deploy-urls.js";
 import {
   ENV_ALIAS_FUNCTION_CODE,
@@ -36,6 +39,50 @@ import {
   aftOacName,
   aftPreviewFunctionName,
 } from "./resource-names.js";
+
+/** True when CloudFront reports the distribution id doesn't exist. */
+function isNoSuchDistributionError(err: unknown): boolean {
+  const e = err as { name?: string; Code?: string };
+  return (e?.name ?? e?.Code) === "NoSuchDistribution";
+}
+
+/**
+ * A GET/HEAD cache behavior that routes to an S3 origin via a viewer-request
+ * CloudFront Function. UpdateDistribution rejects behaviors missing required
+ * flags (e.g. `SmoothStreaming`), so build every added behavior here.
+ */
+function aftS3CacheBehavior(opts: {
+  pathPattern: string;
+  targetOriginId: string;
+  functionArn: string;
+}): CacheBehavior {
+  return {
+    PathPattern: opts.pathPattern,
+    TargetOriginId: opts.targetOriginId,
+    ViewerProtocolPolicy: "redirect-to-https",
+    AllowedMethods: {
+      Quantity: 2,
+      Items: ["GET", "HEAD"],
+      CachedMethods: { Quantity: 2, Items: ["GET", "HEAD"] },
+    },
+    Compress: true,
+    SmoothStreaming: false,
+    FieldLevelEncryptionId: "",
+    // AWS managed policies (stable IDs): CachingOptimized + CORS-S3Origin.
+    CachePolicyId: "658327ea-f89d-4fab-a63d-7e88639e58f6",
+    OriginRequestPolicyId: "88a5eaf4-2fd4-4709-b370-b4c650ea3fcf",
+    LambdaFunctionAssociations: { Quantity: 0, Items: [] },
+    FunctionAssociations: {
+      Quantity: 1,
+      Items: [
+        {
+          FunctionARN: opts.functionArn,
+          EventType: "viewer-request",
+        },
+      ],
+    },
+  };
+}
 
 /** Reuse an existing OAC by name when possible (idempotent deploys). */
 async function findOrCreateOac(
@@ -87,25 +134,33 @@ export async function ensureDistribution(
   oacName: string;
 }> {
   if (opts.existingId) {
-    const got = await cf.send(
-      new GetDistributionCommand({ Id: opts.existingId }),
-    );
-    const dist = got.Distribution;
-    if (!dist?.Id || !dist.DomainName || !dist.ARN) {
-      throw new Error(`CloudFront distribution ${opts.existingId} not found`);
+    // Stale state can reference a distribution that was already deleted
+    // (e.g. a failed deploy that was destroyed). Treat "not found" as
+    // "create fresh" rather than hard-failing the retry.
+    let dist;
+    try {
+      const got = await cf.send(
+        new GetDistributionCommand({ Id: opts.existingId }),
+      );
+      dist = got.Distribution;
+    } catch (err) {
+      if (!isNoSuchDistributionError(err)) throw err;
     }
-    const oacName = aftOacName(opts.project);
-    const oacId =
-      dist.DistributionConfig?.Origins?.Items?.[0]?.OriginAccessControlId ??
-      (await findOrCreateOac(cf, oacName));
-    return {
-      id: dist.Id,
-      domainName: dist.DomainName,
-      arn: dist.ARN,
-      created: false,
-      oacId,
-      oacName,
-    };
+    if (dist?.Id && dist.DomainName && dist.ARN) {
+      const oacName = aftOacName(opts.project);
+      const oacId =
+        dist.DistributionConfig?.Origins?.Items?.[0]?.OriginAccessControlId ??
+        (await findOrCreateOac(cf, oacName));
+      return {
+        id: dist.Id,
+        domainName: dist.DomainName,
+        arn: dist.ARN,
+        created: false,
+        oacId,
+        oacName,
+      };
+    }
+    // fall through to create a new distribution
   }
 
   const oacName = aftOacName(opts.project);
@@ -335,28 +390,13 @@ export async function ensureEnvAliasRouting(
   const behaviors = config.CacheBehaviors?.Items ?? [];
   const idx = behaviors.findIndex((b) => b.PathPattern === pattern);
   if (idx === -1) {
-    behaviors.unshift({
-      PathPattern: pattern,
-      TargetOriginId: originId,
-      ViewerProtocolPolicy: "redirect-to-https",
-      AllowedMethods: {
-        Quantity: 2,
-        Items: ["GET", "HEAD"],
-        CachedMethods: { Quantity: 2, Items: ["GET", "HEAD"] },
-      },
-      Compress: true,
-      CachePolicyId: "658327ea-f89d-4fab-a63d-7e88639e58f6",
-      OriginRequestPolicyId: "88a5eaf4-2fd4-4709-b370-b4c650ea3fcf",
-      FunctionAssociations: {
-        Quantity: 1,
-        Items: [
-          {
-            FunctionARN: functionArn,
-            EventType: "viewer-request",
-          },
-        ],
-      },
-    });
+    behaviors.unshift(
+      aftS3CacheBehavior({
+        pathPattern: pattern,
+        targetOriginId: originId,
+        functionArn,
+      }),
+    );
     config.CacheBehaviors = { Quantity: behaviors.length, Items: behaviors };
     dirty = true;
   } else {
@@ -439,28 +479,13 @@ export async function ensureDeployPreviewRouting(
   const behaviors = config.CacheBehaviors?.Items ?? [];
   const previewIdx = behaviors.findIndex((b) => b.PathPattern === "d/*");
   if (previewIdx === -1) {
-    behaviors.unshift({
-      PathPattern: "d/*",
-      TargetOriginId: "s3-origin-raw",
-      ViewerProtocolPolicy: "redirect-to-https",
-      AllowedMethods: {
-        Quantity: 2,
-        Items: ["GET", "HEAD"],
-        CachedMethods: { Quantity: 2, Items: ["GET", "HEAD"] },
-      },
-      Compress: true,
-      CachePolicyId: "658327ea-f89d-4fab-a63d-7e88639e58f6",
-      OriginRequestPolicyId: "88a5eaf4-2fd4-4709-b370-b4c650ea3fcf",
-      FunctionAssociations: {
-        Quantity: 1,
-        Items: [
-          {
-            FunctionARN: functionArn,
-            EventType: "viewer-request",
-          },
-        ],
-      },
-    });
+    behaviors.unshift(
+      aftS3CacheBehavior({
+        pathPattern: "d/*",
+        targetOriginId: "s3-origin-raw",
+        functionArn,
+      }),
+    );
     config.CacheBehaviors = {
       Quantity: behaviors.length,
       Items: behaviors,
