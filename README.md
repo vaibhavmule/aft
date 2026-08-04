@@ -1,13 +1,11 @@
 # aft
 
-**Open source.** Better Amplify + Vercel-like DX — deploy static frontends and Next.js SSR to **your** AWS account.
+**Open source.** Vercel-like DX for frontends — deploy into **your** cloud (AWS or Cloudflare). Static / SPA today on both; Next.js SSR on AWS.
 
 ```bash
-aft deploy
-→ https://d123.cloudfront.net          # production (current)
-  https://d123.cloudfront.net/d/dep_…/ # immutable (this deploy)
+aft deploy                         # default: AWS → CloudFront
+aft deploy --provider cloudflare   # Cloudflare Pages
 aft deploy --env staging
-→ https://d123.cloudfront.net/e/staging/
 aft rollback dep_… --env production
 aft ui
 ```
@@ -24,22 +22,32 @@ License: **Apache-2.0** · Requires **Node 22+** ([nvm](https://github.com/nvm-s
   <img src="./docs/assets/aft-ui-detail.png" alt="aft ui — project detail with deploy history" width="720" />
 </p>
 
+## Providers
+
+| Provider | Status | What you get |
+| --- | --- | --- |
+| **AWS** | ✅ Supported | S3 + CloudFront; Next.js SSR via OpenNext + Lambda |
+| **Cloudflare** | ✅ Supported | Cloudflare Pages (static / SPA); custom domain optional |
+| **GCP / Azure** | 🔜 Coming soon | Same CLI shape, your account |
+
+Set once in `aft.json` (`"provider": "aws" | "cloudflare"`) or pass `--provider` per deploy.
+
 ## Why open source?
 
-- You connect **your** AWS account — the deploy engine should be auditable.
-- Uses your existing **AWS CLI** credentials (no proprietary login for the CLI).
-- Local workset DB on your machine (`~/.aft/aft.sqlite`). Hosted “aft Cloud” comes later.
+- You connect **your** cloud account — the deploy engine should be auditable.
+- CLI auth is your existing cloud login (AWS CLI profile, or Cloudflare API token / wrangler OAuth) — no proprietary aft account required.
+- Local workset DB on your machine (`~/.aft/aft.sqlite`). Hosted “aft Cloud” + team auth come later.
 
 ## Hello World (first deploy)
 
-The shortest path from zero → a planned deploy. **No AWS required** until the last step.
+The shortest path from zero → a planned deploy. **No cloud credentials** until the last step.
 
 ```bash
 # 1. Install aft from this repo
 git clone https://github.com/vaibhavmule/aft.git
 cd aft && nvm use && npm install && npm run build && npm link
 
-# 2. Try the bundled static example (no AWS)
+# 2. Try the bundled static example (no cloud account)
 cd examples/hello
 aft detect
 aft deploy --dry-run
@@ -48,7 +56,7 @@ aft deploy --dry-run
 npm run demo
 ```
 
-When your AWS account can create CloudFront distributions:
+**AWS** (needs CloudFront create access):
 
 ```bash
 cd examples/hello
@@ -57,7 +65,17 @@ aft deploy --profile aft
 aft ui
 ```
 
-You get:
+**Cloudflare** (static):
+
+```bash
+cd examples/hello
+export CLOUDFLARE_API_TOKEN=…      # or: npx wrangler login
+export CLOUDFLARE_ACCOUNT_ID=…
+aft deploy --provider cloudflare
+# optional: --domain example.com
+```
+
+On AWS you get:
 
 | URL | Meaning |
 | --- | --- |
@@ -65,7 +83,7 @@ You get:
 | `https://{cf}/d/{depId}/` | Immutable URL for that deploy |
 | `aft ui` | Local workset — projects, history, destroy |
 
-Teardown anytime: `aft destroy --yes`.
+Teardown anytime: `aft destroy --yes` (AWS path).
 
 ## Install (from source)
 
@@ -83,12 +101,12 @@ npm publish / package name TBD (`aft` is taken on npm).
 ## Architecture
 
 ```text
-Your laptop                         Your AWS account
-───────────                         ────────────────
-aft CLI  ──(AWS CLI creds)──►  S3 (private, versioned deploys/)
-aft.json (settings)            CloudFront + OAC (HTTPS edge)
-.aft/state.json (resources)    CloudFront Functions (/d/, /e/)
-~/.aft/aft.sqlite (workset)    [SSR] Lambda + DynamoDB + SQS
+Your laptop                         Your cloud
+───────────                         ──────────
+aft CLI  ──creds──►  AWS: S3 + CloudFront (+ Lambda SSR)
+aft.json             Cloudflare: Pages project (+ optional domain)
+.aft/state.json
+~/.aft/aft.sqlite
 aft ui (localhost:8787)
 ```
 
@@ -96,15 +114,17 @@ aft ui (localhost:8787)
 
 | Layer | Where | Purpose |
 | --- | --- | --- |
-| `aft.json` | Project root (often committed) | Name, region, dir, spa, public env defaults |
-| `.aft/state.json` | Project root (gitignored) | Live AWS resource IDs + owning account id |
+| `aft.json` | Project root (often committed) | Name, provider, region, dir, spa, public env defaults |
+| `.aft/state.json` | Project root (gitignored) | Live resource IDs + owning account id |
 | `~/.aft/aft.sqlite` | Machine-local | Cross-project history for `aft status` / `aft ui` |
 
-**Static / SPA deploy flow:** detect → optional build → upload to `deploys/{depId}/` → ensure CloudFront + OAC → point env at that deploy → invalidate → record workset.
+**AWS static / SPA:** detect → optional build → upload to `deploys/{depId}/` → ensure CloudFront + OAC → point env at that deploy → invalidate → record workset.
 
-**URLs:** production = distribution root (`OriginPath`); named envs = `/e/{env}/`; every deploy keeps `/d/{depId}/` forever until you prune.
+**Cloudflare static / SPA:** detect → optional build → ensure Pages project → upload directory → optional custom domain.
 
-**Safety:** destroy/rollback refuse the wrong AWS account; partial deploys checkpoint state so `aft destroy` can finish cleanup; static↔SSR switch requires destroy first.
+**AWS URLs:** production = distribution root (`OriginPath`); named envs = `/e/{env}/`; every deploy keeps `/d/{depId}/` forever until you prune.
+
+**Safety (AWS):** destroy/rollback refuse the wrong account; partial deploys checkpoint state so `aft destroy` can finish cleanup; static↔SSR switch requires destroy first.
 
 ## Framework support
 
@@ -115,29 +135,42 @@ aft ui (localhost:8787)
 | React (CRA / Rsbuild) | ✅ | → `build/` |
 | Vue / Vite | ✅ | → `dist/` |
 | Next.js static export | ✅ | `output: 'export'` → `out/` |
-| Next.js SSR | ✅ | OpenNext → Lambda + CloudFront (IAM Function URLs) |
+| Next.js SSR | ✅ AWS | OpenNext → Lambda + CloudFront; Cloudflare provider is static-only for now |
 | APIs / servers | 🔜 | Later |
 
-## Auth = AWS CLI
+## Auth (CLI credentials)
+
+No aft account. Use whatever the provider already knows:
 
 ```bash
+# AWS
 aws sts get-caller-identity
 aft deploy
 aft deploy --profile work
+
+# Cloudflare
+export CLOUDFLARE_API_TOKEN=…
+export CLOUDFLARE_ACCOUNT_ID=…
+aft deploy --provider cloudflare
 ```
+
+### App auth for internal tools — coming soon
+
+Easy deploy is half the story for internal dashboards. **In progress:** put Google or Microsoft login in front of a deploy, invite a teammate, revoke access when you’re done — so any internal tool can ship without bolting on auth yourself.
 
 ## Quick start (your app)
 
 ```bash
 cd my-app
 aft init
-aft deploy --dry-run    # plan only — no AWS
-aft deploy              # production → https://{cf}/ + unique /d/{depId}/
-aft deploy --env staging
-aft rollback            # list versioned deploys
+aft deploy --dry-run                 # plan only — no cloud calls
+aft deploy                           # AWS production → CloudFront + /d/{depId}/
+aft deploy --provider cloudflare     # or Cloudflare Pages
+aft deploy --env staging             # AWS named env
+aft rollback                         # list versioned deploys (AWS)
 aft rollback dep_… --env production
 aft status
-aft ui                  # http://127.0.0.1:8787
+aft ui                               # http://127.0.0.1:8787
 ```
 
 ### Unique URLs, environments, rollback (static / SPA)
@@ -189,21 +222,27 @@ Destroy only archives the local workset row when the **after** probe finds nothi
 
 Or open **aft ui** → project → **Destroy**: live PRESENT list → type project name → destroy + verify.
 
-## What it creates in your AWS account
+## What it creates in your account
 
-**Static / SPA**
+**AWS — static / SPA**
 
 - Private **S3** bucket (`aft-<project>-<account-id>`)
 - **CloudFront** distribution + Origin Access Control
 - SPA fallback (403/404 → `/index.html`)
 - Per-project state in `.aft/state.json` (gitignored)
 
-**Next.js SSR (OpenNext)**
+**AWS — Next.js SSR (OpenNext)**
 
 - Same S3 bucket for assets + ISR cache
 - **Lambda** (server, image, revalidate) with IAM Function URLs
 - **DynamoDB** + **SQS** for ISR
 - **CloudFront** routing static → S3, rest → Lambda
+
+**Cloudflare — static / SPA**
+
+- **Cloudflare Pages** project
+- Optional custom domain via `--domain`
+- Per-project state in `.aft/state.json` (gitignored)
 
 ## Examples
 
@@ -227,10 +266,11 @@ Every successful deploy writes to **`~/.aft/aft.sqlite`**:
 
 | Now (OSS CLI) | Next | Later |
 | --- | --- | --- |
-| Static / SPA + immutable `/d/` URLs | Custom domains (ACM + DNS) | aft Cloud (hosted workset) |
-| Named envs `--env` + rollback | Official GitHub Action | Pretty URLs (`*.aft.dev`) |
-| Next.js SSR (OpenNext) | SSR env / rollback parity | Team sync / SSO |
-| Local `aft ui` + destroy verify | `aft prune` old prefixes | Opt-in telemetry (default off) |
+| AWS + Cloudflare providers | Custom domains (ACM + DNS) | GCP / Azure providers |
+| Static / SPA + AWS `/d/` URLs | Official GitHub Action | aft Cloud (hosted workset) |
+| Named envs `--env` + rollback | SSR env / rollback parity | Pretty URLs (`*.aft.dev`) |
+| Next.js SSR on AWS (OpenNext) | Cloudflare SSR / Workers | Opt-in telemetry (default off) |
+| Local `aft ui` + destroy verify | App auth (Google / Microsoft) | Team invite + revoke |
 | Mock tests + CI (Node 22/24) | npm publish (scoped name) | |
 
 CloudFront account verification is an AWS Support step — once unlocked, `aft deploy --profile aft` on `examples/hello` is the smoke test.
