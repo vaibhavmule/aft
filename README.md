@@ -38,6 +38,30 @@ Set once in `aft.json` (`"provider": "aws" | "cloudflare"`) or pass `--provider`
 - CLI auth is your existing cloud login (AWS CLI profile, or Cloudflare API token / wrangler OAuth) — no proprietary aft account required.
 - Local workset DB on your machine (`~/.aft/aft.sqlite`). Hosted “aft Cloud” + team auth come later.
 
+## Mission: make agent-built apps real
+
+Agents make purpose-built personal and small-team software quickly. `aft`
+removes the AWS/Cloudflare ceremony between that output and a durable URL in
+your own account. It is the portable, customer-cloud path of the broader
+[aft.page Small Software mission](https://aft.page).
+
+## Important use case: gated internal tools
+
+The best fit isn’t another marketing site — it’s the small app you build when an API is down, a CMS is too heavy, or ops needs a one-off UI **today**.
+
+**Today (deploy):** ship the frontend to your AWS or Cloudflare account (or `*.aft.page`), get a link, share it in chat.
+
+**Coming soon (auth):** put Google or Microsoft login in front of that link — company domain only, invite a teammate, revoke when you’re done. No hardcoded email lists, no client-side “admin” checks that APIs ignore.
+
+```text
+pain → small app → aft deploy → live URL
+                         ↓ (soon)
+              Google / Microsoft gate
+              invite · revoke · domain allow
+```
+
+Classic failure mode without that layer: Google login on the UI, allowlist in the bundle, and `/api/*` routes with no session check — auth looks real, data is still open. aft’s job is deploy **and** a real gate so internal tools don’t reinvent that wrong.
+
 ## Hello World (first deploy)
 
 The shortest path from zero → a planned deploy. **No cloud credentials** until the last step.
@@ -154,10 +178,6 @@ export CLOUDFLARE_ACCOUNT_ID=…
 aft deploy --provider cloudflare
 ```
 
-### App auth for internal tools — coming soon
-
-Easy deploy is half the story for internal dashboards. **In progress:** put Google or Microsoft login in front of a deploy, invite a teammate, revoke access when you’re done — so any internal tool can ship without bolting on auth yourself.
-
 ## Quick start (your app)
 
 ```bash
@@ -270,7 +290,7 @@ Every successful deploy writes to **`~/.aft/aft.sqlite`**:
 | Static / SPA + AWS `/d/` URLs | Official GitHub Action | aft Cloud (hosted workset) |
 | Named envs `--env` + rollback | SSR env / rollback parity | Pretty URLs (`*.aft.dev`) |
 | Next.js SSR on AWS (OpenNext) | Cloudflare SSR / Workers | Opt-in telemetry (default off) |
-| Local `aft ui` + destroy verify | App auth (Google / Microsoft) | Team invite + revoke |
+| Local `aft ui` + destroy verify | **App auth** (Google / Microsoft, domain gate) | Invite + revoke for internal tools |
 | Mock tests + CI (Node 22/24) | npm publish (scoped name) | |
 
 CloudFront account verification is an AWS Support step — once unlocked, `aft deploy --profile aft` on `examples/hello` is the smoke test.
