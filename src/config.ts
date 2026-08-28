@@ -18,8 +18,8 @@ export type AftConfig = {
   framework?: string;
   /** Non-secret / shareable public env defaults (secrets → .env.local) */
   env?: Record<string, string>;
-  /** Deploy target — aws (default) or cloudflare Pages */
-  provider?: "aws" | "cloudflare";
+  /** Deploy target — aws (default), cloudflare Pages, or vercel */
+  provider?: "aws" | "cloudflare" | "vercel";
 };
 
 export type AftState = {
@@ -35,7 +35,7 @@ export type AftState = {
   /** static SPA/HTML vs Next.js SSR (OpenNext) */
   mode?: "static" | "ssr";
   /** Which cloud this state was last deployed to */
-  provider?: "aws" | "cloudflare";
+  provider?: "aws" | "cloudflare" | "vercel";
   serverFunctionName?: string;
   imageFunctionName?: string;
   revalidationFunctionName?: string;

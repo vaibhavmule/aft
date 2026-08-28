@@ -5,6 +5,7 @@
 ```bash
 aft deploy                         # default: AWS → CloudFront
 aft deploy --provider cloudflare   # Cloudflare Pages
+aft deploy --provider vercel       # Vercel
 aft deploy --env staging
 aft rollback dep_… --env production
 aft ui
@@ -28,14 +29,15 @@ License: **Apache-2.0** · Requires **Node 22+** ([nvm](https://github.com/nvm-s
 | --- | --- | --- |
 | **AWS** | ✅ Supported | S3 + CloudFront; Next.js SSR via OpenNext + Lambda |
 | **Cloudflare** | ✅ Supported | Cloudflare Pages (static / SPA); custom domain optional |
+| **Vercel** | ✅ Supported | Vercel deployment (static / SPA) |
 | **GCP / Azure** | 🔜 Coming soon | Same CLI shape, your account |
 
-Set once in `aft.json` (`"provider": "aws" | "cloudflare"`) or pass `--provider` per deploy.
+Set once in `aft.json` (`"provider": "aws" | "cloudflare" | "vercel"`) or pass `--provider` per deploy.
 
 ## Why open source?
 
 - You connect **your** cloud account — the deploy engine should be auditable.
-- CLI auth is your existing cloud login (AWS CLI profile, or Cloudflare API token / wrangler OAuth) — no proprietary aft account required.
+- CLI auth is your existing cloud login (AWS CLI profile, Cloudflare API token / wrangler OAuth, or Vercel token) — no proprietary aft account required.
 - Local workset DB on your machine (`~/.aft/aft.sqlite`). Hosted “aft Cloud” + team auth come later.
 
 ## Mission: make agent-built apps real
@@ -49,7 +51,7 @@ your own account. It is the portable, customer-cloud path of the broader
 
 The best fit isn’t another marketing site — it’s the small app you build when an API is down, a CMS is too heavy, or ops needs a one-off UI **today**.
 
-**Today (deploy):** ship the frontend to your AWS or Cloudflare account (or `*.aft.page`), get a link, share it in chat.
+**Today (deploy):** ship the frontend to your AWS or Cloudflare account (or `*.aft.page`), or deploy to Vercel, get a link, share it in chat.
 
 **Coming soon (auth):** put Google or Microsoft login in front of that link — company domain only, invite a teammate, revoke when you’re done. No hardcoded email lists, no client-side “admin” checks that APIs ignore.
 
@@ -97,6 +99,15 @@ export CLOUDFLARE_API_TOKEN=…      # or: npx wrangler login
 export CLOUDFLARE_ACCOUNT_ID=…
 aft deploy --provider cloudflare
 # optional: --domain example.com
+```
+
+**Vercel** (static):
+
+```bash
+cd examples/hello
+export VERCEL_TOKEN=…              # Get one at https://vercel.com/account/tokens
+aft deploy --provider vercel
+# optional: export VERCEL_ORG_ID=… for team deploys
 ```
 
 On AWS you get:
@@ -176,6 +187,11 @@ aft deploy --profile work
 export CLOUDFLARE_API_TOKEN=…
 export CLOUDFLARE_ACCOUNT_ID=…
 aft deploy --provider cloudflare
+
+# Vercel
+export VERCEL_TOKEN=…              # Get one at https://vercel.com/account/tokens
+export VERCEL_ORG_ID=…             # Optional, for team deploys
+aft deploy --provider vercel
 ```
 
 ## Quick start (your app)
@@ -186,6 +202,7 @@ aft init
 aft deploy --dry-run                 # plan only — no cloud calls
 aft deploy                           # AWS production → CloudFront + /d/{depId}/
 aft deploy --provider cloudflare     # or Cloudflare Pages
+aft deploy --provider vercel         # or Vercel
 aft deploy --env staging             # AWS named env
 aft rollback                         # list versioned deploys (AWS)
 aft rollback dep_… --env production
@@ -262,6 +279,12 @@ Or open **aft ui** → project → **Destroy**: live PRESENT list → type proje
 
 - **Cloudflare Pages** project
 - Optional custom domain via `--domain`
+- Per-project state in `.aft/state.json` (gitignored)
+
+**Vercel — static / SPA**
+
+- **Vercel** deployment
+- Automatic preview URLs
 - Per-project state in `.aft/state.json` (gitignored)
 
 ## Examples
