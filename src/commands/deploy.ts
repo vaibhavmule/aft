@@ -97,14 +97,14 @@ export async function deployCommand(opts: {
     opts.provider?.trim().toLowerCase() ||
     config?.provider ||
     "aws";
-  if (providerRaw !== "aws" && providerRaw !== "cloudflare") {
+  if (providerRaw !== "aws" && providerRaw !== "cloudflare" && providerRaw !== "vercel") {
     printFriendlyError(
-      new Error(`Unknown provider "${providerRaw}". Use aws or cloudflare.`),
+      new Error(`Unknown provider "${providerRaw}". Use aws, cloudflare, or vercel.`),
       "Invalid --provider",
     );
     process.exit(1);
   }
-  const provider = providerRaw as "aws" | "cloudflare";
+  const provider = providerRaw as "aws" | "cloudflare" | "vercel";
 
   const isSsr =
     detected.framework === "next-ssr" || config?.framework === "next-ssr";
@@ -131,11 +131,11 @@ export async function deployCommand(opts: {
     }
   }
 
-  if (provider === "cloudflare" && isSsr) {
+  if ((provider === "cloudflare" || provider === "vercel") && isSsr) {
     aftIntro("deploy");
     printFriendlyError(
       new Error(
-        "Cloudflare provider is static-only for now. Use --provider aws for Next.js SSR.",
+        `${provider === "cloudflare" ? "Cloudflare" : "Vercel"} provider is static-only for now. Use --provider aws for Next.js SSR.`,
       ),
       "Provider",
     );
@@ -146,7 +146,7 @@ export async function deployCommand(opts: {
   aftIntro(
     project,
     `${detected.label}${isSsr ? " · SSR" : ""} · ${deployEnvName}${
-      provider === "cloudflare" ? " · cloudflare" : ""
+      provider === "cloudflare" ? " · cloudflare" : provider === "vercel" ? " · vercel" : ""
     }`,
   );
   if (detected.note) {
@@ -159,6 +159,21 @@ export async function deployCommand(opts: {
 
   const dir = resolveDeployDir(config, opts.dir, cwd);
   const absDir = join(cwd, dir);
+
+  if (provider === "vercel") {
+    const { deployVercelStatic } = await import(
+      "../providers/vercel-deploy.js"
+    );
+    await deployVercelStatic({
+      cwd,
+      project,
+      config,
+      absDir,
+      teamId: opts.accountId,
+      dryRun: opts.dryRun === true,
+    });
+    return;
+  }
 
   if (provider === "cloudflare") {
     const { deployCloudflareStatic } = await import(
